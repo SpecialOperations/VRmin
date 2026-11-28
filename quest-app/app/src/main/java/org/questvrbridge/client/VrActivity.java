@@ -155,16 +155,13 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (getIntent().getBooleanExtra("vigia", false)) setVigia(true);
         // Tienda de Meta: sin compra verificada, la sala no abre
         Licencia.comprobar(this, (comprada, detalle) -> { if (!comprada) nativeExitVR(); });
-        // La TV: el menú (Escritorio y Juegos) y la pantalla principal de la Mac
-        Panel tv = createPanel(TV_ID, 1600, 1000, 2.2f, true);
-        if (tv != null) {
-            tv.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));   // (sin barras negras: ver MenuUi.reportDesk)
-            tv.menu = new MenuUi(tv.pres.getContext(), this);
-            show(tv, tv.menu.view());
-            tv.menu.start();
-            if (!toolbars.containsKey(TV_ID)) createToolbar(TV_ID, tv);   // (puede haberla creado ya el cambio de ambiente)
-        }
-        askCamera();
+        // Pure VR Game Mode: no Studio 3D room, no 1600x1000 Studio TV VirtualDisplay, no wrist menu.
+        // Panel Mode (MainActivity) handles browsing/desktop natively at 90/120 Hz; VrActivity only runs the VR game stream.
+        nativeSetEnvironment(3);
+        nativeSetWatch(false);
+        nativeSetRealHands(false);
+        nativeSetHandMove(false);
+        setHud(prefs().getBoolean("hud", false));
         askFaceTracking();
         nativeSetGameHands(prefs().getBoolean("gameHands", false));
         nativeSetHandGestures(prefs().getBoolean("handGestures", true));
@@ -175,14 +172,30 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         ui.postDelayed(() -> { try { prefs().edit().putString("fovCenters", nativeFovCenters()).apply(); } catch (Throwable ignored) { } }, 6000);
         nativeSetCableOnly(prefs().getBoolean("cableOnly", false));
         applyGestures();
-        nativeSetHandMove(prefs().getBoolean("handMove", true));
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
         // Cable USB-C (Horizon OS 2.5+): si está, la Mac se encuentra y se conecta por ahí
         UsbLink.I.start(this, (h, ifn) -> nativeSetUsbNet(h, ifn));
-        // Teclado: se abre solo cuando en la Mac hay un campo de texto activo (si está activado)
+        // Teclado + sincronización remota de HUD / FrameGen desde Obelisk FX
+        final int[] lastRemoteRev = {-1, -1};
         Link.I.addListener(new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
+                if (o != null) {
+                    int hudRev = o.optInt("remoteHudRev", 0);
+                    if (hudRev > 0 && hudRev != lastRemoteRev[0] && o.has("remoteHud") && !o.isNull("remoteHud")) {
+                        lastRemoteRev[0] = hudRev;
+                        boolean on = o.optBoolean("remoteHud", false);
+                        prefs().edit().putBoolean("hud", on).apply();
+                        ui.post(() -> setHud(on));
+                    }
+                    int fgRev = o.optInt("remoteFrameGenRev", 0);
+                    if (fgRev > 0 && fgRev != lastRemoteRev[1] && o.has("remoteFrameGen") && !o.isNull("remoteFrameGen")) {
+                        lastRemoteRev[1] = fgRev;
+                        int mode = Math.max(0, Math.min(2, o.optInt("remoteFrameGen", 0)));
+                        prefs().edit().putInt("frameGen", mode).apply();
+                        nativeSetFrameGen(mode);
+                    }
+                }
                 // Modo Centinela cerrado desde la Mac (Esc o «Salir»)
                 if (o != null && o.has("vigia")) {
                     // (solo si la Mac ya lo había mostrado: así no se apaga antes de que le llegue el aviso)
@@ -263,6 +276,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     private static final int LOADING_ID = 0x2FFFFFA0;
     private final Loading loading = new Loading(this, new Loading.Host() {
         @Override public void nativeLoading(boolean on) { nativeSetLoading(on); }
+        @Override public void exitVR() { nativeExitVR(); }
         @Override public void loadingPanel(boolean on) {
             if (on) {
                 if (panels.containsKey(LOADING_ID)) return;
@@ -394,7 +408,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void applyGestures() { VrActivity.this.applyGestures(); }
             @Override public void handCalibrate(java.util.function.IntConsumer done) { VrActivity.this.handCalibrate(done); }
             @Override public void resetHandCal() { prefs().edit().remove("handCal").remove("handCal2").apply(); applyHandAngles(); }
-            @Override public void toMainMenu() { gameHidden = true; nativeSetGameHidden(true); closeGameMenuPanel(true); }
+            @Override public void toMainMenu() { closeGameMenuPanel(true); nativeExitVR(); }
         });
         show(p, gameMenu.view());
         gameMenu.start();

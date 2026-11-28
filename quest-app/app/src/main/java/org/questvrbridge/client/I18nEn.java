@@ -14,6 +14,10 @@ final class I18nEn {
         m.put("2560\nPara Macs Ultra · con HEVC", "2560\nFor Ultra Macs · with HEVC");
         m.put("sin App ID: versión de prueba", "development build");
         m.put("sin respuesta de la plataforma de Meta", "no response from Meta platform");
+        m.put("Entrar en VR", "Enter VR");
+        m.put("Hay un juego abierto: tocá «Entrar en VR»", "Game running — tap “Enter VR”");
+        m.put("Tocá «Entrar en VR» para volver al juego.", "Tap “Enter VR” to jump into the game.");
+        m.put("Volver al panel", "Back to Panel");
         m.put("Menú principal", "Main menu");
         m.put("Carga\nEl vacío de la pantalla de carga", "Loading\nThe loading screen's void");
         m.put("Entrando en VR…", "Entering VR…");

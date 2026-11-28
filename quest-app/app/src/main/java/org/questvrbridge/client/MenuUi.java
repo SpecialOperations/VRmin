@@ -391,8 +391,7 @@ final class MenuUi implements Link.Listener {
         side.addView(brand, brlp);
         String[] names = TAB_NAMES;
         tabIcons = new String[]{"laptop", "display", "gamepad", "sliders", "room"};
-        // Salas va antes de Ajustes, y solo en la sala VR (en las ventanas del Quest no hay sala)
-        int[] order = host.inVR() ? new int[]{TAB_MACS, TAB_DESK, TAB_GAMES, TAB_ROOM, TAB_SET} : new int[]{TAB_MACS, TAB_DESK, TAB_GAMES, TAB_SET};
+        int[] order = new int[]{TAB_MACS, TAB_DESK, TAB_GAMES, TAB_SET};
         for (int i : order) {
             final int t = i;
             tabs[i] = Ui.label(ctx, I18n.t(names[i]), 17, Ui.TEXT, true);
@@ -434,10 +433,17 @@ final class MenuUi implements Link.Listener {
         });
         side.addView(bug, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         side.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
-        if (!compact) modesBox(side);   // los modos (en lugar de «Entrar en Studio» / «Salir de Studio»)
         footer = Ui.label(ctx, "", 13, Ui.TEXT2, false);
         footer.setPadding(dp(ctx, 10), 0, dp(ctx, 6), dp(ctx, 10));
         side.addView(footer);
+        // Only shown when a VR game is actively running so you can jump straight into VR (no Studio Mode)
+        TextView vr = vrButton = Ui.primary(ctx, I18n.t("Entrar en VR"));
+        Ui.leadingIcon(vr, "visor", 20, Ui.ACCENT_DARK);
+        vr.setOnClickListener(v -> goVR());
+        vr.setVisibility(View.GONE);
+        LinearLayout.LayoutParams vrlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vrlp.bottomMargin = dp(ctx, 8);
+        side.addView(vr, vrlp);
         TextView quitApp = Ui.pill(ctx, I18n.t("Cerrar VRmin"));
         // (sin ícono: con un ícono a la izquierda y el botón a todo lo ancho, el texto queda corrido a la derecha)
         quitApp.setOnClickListener(v -> Tutorials.confirm(rootView, I18n.t("¿Cerrar VRmin?"),
@@ -445,26 +451,6 @@ final class MenuUi implements Link.Listener {
         LinearLayout.LayoutParams qalp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qalp.bottomMargin = dp(ctx, 8);
         side.addView(quitApp, qalp);
-        TextView vr = vrButton = host.inVR() ? Ui.pill(ctx, I18n.t("Salir de Studio")) : Ui.primary(ctx, I18n.t("Entrar en Studio"));
-        Ui.leadingIcon(vr, host.inVR() ? "exit" : "visor", 20, host.inVR() ? Ui.TEXT : Ui.ACCENT_DARK);
-        vr.setOnClickListener(v -> { if (host.inVR()) host.exitVR(); else goVR(); });
-        if (compact) {   // soltar el menú del reloj (queda como una ventana) o volver a engancharlo
-            wristButton = Ui.pill(ctx, "");
-            wristButton.setOnClickListener(v -> host.setWristMenuFree(!host.isWristMenuFree()));
-            refreshWristButton();
-            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            wlp.bottomMargin = dp(ctx, 8);
-            side.addView(wristButton, wlp);
-        }
-        if (compact) {   // cerrar el menú del reloj
-            TextView close = Ui.pill(ctx, I18n.t("Cerrar menú"));
-            Ui.leadingIcon(close, "close", 20, Ui.TEXT);
-            close.setOnClickListener(v -> host.closeWristMenu());
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.bottomMargin = dp(ctx, 8);
-            side.addView(close, clp);
-        }
-        if (compact) side.addView(vr);
 
         ScrollView sv = new ScrollView(ctx);
         sv.setVerticalScrollBarEnabled(false);
@@ -733,10 +719,12 @@ final class MenuUi implements Link.Listener {
             host.setFrameGen(mode);
         }
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
-        if (o.optBoolean("game") && !host.inVR() && !compact) {
+        boolean gameOn = o.optBoolean("game");
+        if (vrButton != null) vrButton.setVisibility(gameOn ? View.VISIBLE : View.GONE);
+        if (gameOn && !host.inVR() && !compact) {
             if (!autoVr) { autoVr = true; host.enterVR(); }
-        } else if (!o.optBoolean("game")) autoVr = false;
-        setFooter(!st.isEmpty() ? st : o.optBoolean("game") ? (host.inVR() ? I18n.t("Hay un juego abierto") : I18n.t("Hay un juego abierto: tocá «Entrar en Studio»")) : I18n.t("Conectado"), true);
+        } else if (!gameOn) autoVr = false;
+        setFooter(!st.isEmpty() ? st : gameOn ? I18n.t("Hay un juego abierto: tocá «Entrar en VR»") : I18n.t("Conectado"), true);
         showDesk(o.optBoolean("desk") && o.optString("deskErr").isEmpty());
         render();
     }
@@ -1499,31 +1487,15 @@ final class MenuUi implements Link.Listener {
 
         if (setPage == null) {
             header(I18n.t("Ajustes"), I18n.t("Todo se guarda solo."));
-            if (host.inVR()) quickGrid(content);
             content.addView(Ui.section(ctx, I18n.t("General")));
             navRow("lang", "globe", I18n.english() ? "Language" : "Idioma", I18n.english() ? "English" : "Español");
-            if (host.inVR()) {
-                toggle(content, null, I18n.t("Solo por cable USB-C"), I18n.t("Los juegos y las pantallas van siempre por el cable (sin Wi-Fi). Sin cable no se conecta."),
-                        prefs().getBoolean("cableOnly", false), on -> { prefs().edit().putBoolean("cableOnly", on).apply(); host.setCableOnly(on); });
-                toggle(content, null, I18n.t("Abrir el teclado solo"), I18n.t("Cuando tocás un lugar para escribir en la Mac. También está el botón del teclado en la barra de cada pantalla."),
-                        prefs().getBoolean("kbAuto", true), on -> prefs().edit().putBoolean("kbAuto", on).apply());
-            }
+            toggle(content, null, I18n.t("Solo por cable USB-C"), I18n.t("Los juegos y las pantallas van siempre por el cable (sin Wi-Fi). Sin cable no se conecta."),
+                    prefs().getBoolean("cableOnly", false), on -> { prefs().edit().putBoolean("cableOnly", on).apply(); host.setCableOnly(on); });
+            toggle(content, "stats", I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"), prefs().getBoolean("hud", false),
+                    on -> { prefs().edit().putBoolean("hud", on).apply(); host.setHud(on); });
             content.addView(Ui.section(ctx, I18n.t("Calidad")));
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
             navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");
-            if (host.inVR()) {
-                content.addView(Ui.section(ctx, I18n.t("Comodidad")));
-                boolean stand = prefs().getInt("posture", prefs().getFloat("heightM", 1.75f) <= 0.5f ? 1 : 0) == 1;
-                navRow("height", "visor", I18n.t("Tu altura"), (stand ? I18n.t("De pie · ") : I18n.t("Sentado · ")) + heightName(effectiveHeight()));
-                navRow("move", "room", I18n.t("Moverte por la sala"), moveSummary());
-                content.addView(Ui.section(ctx, I18n.t("Studio")));
-                navRow("image", "filter", I18n.t("Imagen"), I18n.t(IMG_NAMES[Math.min(IMG_NAMES.length - 1, prefs().getInt("imgPreset", 0))]));
-                navRow("hands", "hand", I18n.t("Manos"), I18n.t(prefs().getBoolean("realHands", true) ? "Manos reales" : "Solo el láser"));
-                navRow("gestures", "hand", I18n.t("Gestos"), I18n.t("Sin controles: clic, moverte y jugar con las manos"));
-                navRow("laser", "sliders", I18n.t("Láser"), I18n.t(laserTouch() ? "Toca las pantallas" : "Solo el menú"));
-                toggle(content, "stats", I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"), prefs().getBoolean("hud", false),
-                        on -> { prefs().edit().putBoolean("hud", on).apply(); host.setHud(on); });
-            }
             String hostLabel = (online && st.optBoolean("obelisk"))
                     ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
                     : I18n.t("VRmin ") + version() + I18n.t(" · en la Mac: VRmin Host");
@@ -1574,7 +1546,7 @@ final class MenuUi implements Link.Listener {
                 pageHeader(I18n.english() ? "Language" : "Idioma", I18n.t("El idioma de VRmin. Algunas ventanas cambian al volver a abrirlas."));
                 choice(content, null, null, new String[]{"English", "Español"}, I18n.english() ? 0 : 1, i -> {
                     I18n.setLang(i == 0 ? "en" : "es");
-                    vrButton.setText(I18n.t(host.inVR() ? "Salir de Studio" : "Entrar en Studio"));
+                    if (vrButton != null) vrButton.setText(I18n.t("Entrar en VR"));
                     setTab(tab);
                     setPage = "lang";
                 }, true);
@@ -1991,10 +1963,9 @@ final class MenuUi implements Link.Listener {
         if (st.optBoolean("game")) {
             String gn = st.optString("gameName");
             LinearLayout card = Ui.row(ctx, "gamepad", gn.isEmpty() ? I18n.t("Hay un juego abierto") : gn,
-                    !host.inVR() ? I18n.t("Para verlo, entrá en Studio.") : host.gameHidden() ? I18n.t("Sigue abierto mientras estás en la sala. Tocá «Volver al juego».")
-                            : I18n.t("Se vuelve a ver solo en unos segundos. Si no, tocá «Volver al juego».")); 
-            TextView back = Ui.primary(ctx, I18n.t(host.inVR() ? "Volver al juego" : "Entrar en Studio"));
-            back.setOnClickListener(v -> { if (host.gameHidden()) host.showGame(); else if (host.inVR()) Link.I.send("{\"type\":\"rejoin\"}"); else host.enterVR(); });
+                    I18n.t("Tocá «Entrar en VR» para volver al juego."));
+            TextView back = Ui.primary(ctx, I18n.t("Entrar en VR"));
+            back.setOnClickListener(v -> host.enterVR());
             card.addView(back);
             TextView quit = Ui.pill(ctx, I18n.t("Cerrar el juego"));
             quit.setOnClickListener(v -> Link.I.send("{\"type\":\"quitgame\"}"));

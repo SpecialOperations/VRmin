@@ -36,6 +36,7 @@ final class Loading {
         /** Crea el panel de la pantalla de carga (y le pone la vista de build) o lo cierra. */
         void loadingPanel(boolean on);
         void nativeLoading(boolean on);
+        default void exitVR() { }
     }
 
     private static final int OFF = 0, OPENING = 1, CLOSED = 2, FAILED = 3;
@@ -259,8 +260,8 @@ final class Loading {
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(0, dp16, 0, 0);
         foot.addView(Ui.label(c, "VRmin", 15, Ui.TEXT3, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView back = Ui.pill(c, I18n.t("Volver a la sala"));
-        back.setOnClickListener(v -> end());   // (el juego se sigue abriendo: al llegar su imagen se pasa al juego igual)
+        TextView back = Ui.pill(c, I18n.t("Volver al panel"));
+        back.setOnClickListener(v -> { end(); host.exitVR(); });
         foot.addView(back);
         card.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 

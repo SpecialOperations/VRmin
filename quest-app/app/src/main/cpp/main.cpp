@@ -1258,9 +1258,9 @@ static std::atomic<int> g_3dMode{0};
 static std::atomic<int> g_handModel{0};        // 0 control remoto, 1 celular, 2 banana, 3 lápiz
 static std::atomic<int> g_handColor{1};        // tono de piel: 0 (muy clara) … 5 (muy oscura)
 static std::atomic<int> g_tzMin{INT32_MIN};    // diferencia horaria del Quest en minutos (la manda Java; si no, la del sistema)
-static std::atomic<bool> g_realHands{true};   // ver las manos (y los controles) reales
+static std::atomic<bool> g_realHands{false};  // Studio real-hands disabled (Pure VR Game Mode)
 static float g_palmDot[3] = {0, 0, 0};          // dónde dibujar el puntito de progreso (mirando el borde de la mano)
-static std::atomic<bool> g_watchOn{true};       // reloj en la muñeca izquierda (mirarlo abre o cierra el menú)
+static std::atomic<bool> g_watchOn{false};      // Studio wrist menu disabled (Pure VR Game Mode)
 static std::atomic<float> g_watchProg{0};        // cuánto falta para que se abra el menú (0 a 1), mientras lo mirás
 static float g_watchWorld[3] = {0, 1.2f, -0.4f};   // dónde estaba el reloj cuando lo miraste (para poner el menú encima)
 static const int KEYBOARD_ID = 0x2FFFFFC0;          // el teclado para escribir en la Mac
@@ -9052,23 +9052,10 @@ static void renderFrame(App &app) {
             if (upscale) glUniform2f(app.uSgsrSize, 0.f, 0.f);
             glUniform2f(app.uFlowK, 0.f, 0.f);
             glUniform1f(app.uFovOn, 0.f);
-        } else if (app.anchor && g_env == 3 && app.hasPassthrough) {
-            // Passthrough: no se dibuja ninguna sala, se ve tu cuarto real (las ventanas y las manos van encima)
-            glClearColor(0, 0, 0, 0);
-            glClear(GL_COLOR_BUFFER_BIT);
-        } else if (app.anchor && app.roomProg) {
-            float roomScale = std::min(0.75f, 960.f / std::max(1, s.w));
-            rw = std::max(64, ((int)(s.w * roomScale)) & ~1);
-            rh = std::max(64, ((int)(s.h * roomScale)) & ~1);
-            glViewport(0, 0, rw, rh);
-            if (e == 0) roomT0 = nowMs();
-            renderRoom(app, views[e], haveTv ? &tvInfo : nullptr);
-            if (reveal < 1.f) applyReveal(app, views[e], reveal);
-            else if (cross < 1.f && app.envFrom != 3) crossFrom(app, e, views[e], haveTv ? &tvInfo : nullptr, s.fbos[idx], rw, rh, cross);
         } else {
-            // Sin video: gris oscuro con un pulso suave (para saber que la app está viva); al entrar, se ve tu cuarto
-            float k = 0.04f + 0.03f * (float)(0.5 + 0.5 * sin(nowMs() / 400.0));
-            if (reveal < 1.f && app.hasPassthrough) glClearColor(0, 0, 0, 0); else glClearColor(k, k, k * 1.6f, 1);
+            // Pure VR Game Mode (no Studio 3D rooms): transparent clear over hardware Passthrough at locked 90 FPS
+            if (app.hasPassthrough) glClearColor(0, 0, 0, 0);
+            else glClearColor(0.03f, 0.03f, 0.05f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
         }
         // Al entrar o salir de un juego, la imagen nueva se abre desde el centro (0,6 s)
@@ -9562,7 +9549,7 @@ void android_main(android_app *a) {
     initGL(app);
     if (!initXR(app)) { LOGE("No se pudo iniciar OpenXR"); ANativeActivity_finish(a->activity); return; }
 
-    initRoom(app);
+    // Pure VR Game Mode: skip 3D Studio room allocation completely (faster startup + 90 FPS passthrough)
     initHands(app);
     init3D(app);
     initReveal(app);
@@ -9583,17 +9570,16 @@ void android_main(android_app *a) {
         pollXrEvents(app);
         if (app.sessionRunning) renderFrame(app);
 
-        // Cuando se cierra el juego (la Mac vuelve a mostrar la sala por unos segundos), volver a la ventana
+        // Clean fast return to native Horizon OS Panel Mode when exiting VR or closing the game
         if (g_exitVR) {
-            // Primero el ambiente se "vacía" de a poco (2 segundos) y después se vuelve a la ventana
-            if (app.exitStart == 0) { app.exitStart = nowMs(); sendLog("Saliendo del modo VR: vuelvo a la ventana del Quest"); }
-            if (nowMs() - app.exitStart > 2050 || !app.sessionRunning) { back2D = true; break; }
+            if (app.exitStart == 0) { app.exitStart = nowMs(); sendLog("Exiting VR Mode → returning to Panel Mode"); }
+            if (nowMs() - app.exitStart > 250 || !app.sessionRunning) { back2D = true; break; }
         }
         int ps = g_panelState;
         if (ps == 2) gameSeen = true;
         if (ps == 1 && gameSeen && g_sock >= 0) {
             if (lobbySince == 0) lobbySince = nowMs();
-            else if (nowMs() - lobbySince > 6000) { back2D = true; sendLog("El juego se cerró: vuelvo a la ventana del Quest"); break; }
+            else if (nowMs() - lobbySince > 2500) { back2D = true; sendLog("VR game closed → returning to Panel Mode"); break; }
         } else lobbySince = 0;
     }
 
