@@ -14,6 +14,16 @@ Free and open source · Apple Silicon Mac + Meta Quest + Steam · Windows and Li
 
 </div>
 
+> [!IMPORTANT]
+> **Obelisk FX Companion Fork:** This fork ([SpecialOperations/VRmin](https://github.com/SpecialOperations/VRmin)) is based on **VRmin by thevermin** ([github.com/thevermin/vrmin](https://github.com/thevermin/vrmin), GNU GPL v3.0) and pairs directly with **[Obelisk FX](https://github.com/SpecialOperations/Obelisk)** on Apple Silicon Macs (including Easy Anti-Cheat PCVR titles like VRChat via Voile's Linux Engine).
+>
+> **Additions in this fork (`*-obelisk` releases):**
+> - **Native 26-Joint Skeletal Hand Tracking (`XR_EXT_hand_tracking`):** Streams all 26 hand joints directly to Obelisk FX / VRChat with per-hand Touch Pro / Touch controller arbitration (set your controllers down to seamlessly switch to bare hands).
+> - **Meta Quest Pro Eye & Face Tracking:** Full eye gaze and facial expression streaming for VRChat OSC (`VRCFaceTracking`).
+> - **In-App Wi-Fi Self-Updater:** Reports installed version and headset model to Obelisk FX, downloads APK updates over Wi-Fi with live progress and Horizon OS native installer prompts (plus opt-in silent `su` install on rooted headsets).
+> - **High-Bitrate H.264 Presets:** Added **300 Mbps**, **400 Mbps**, and **500 Mbps** bitrate presets in the in-headset streaming menu.
+> - **Native Panel Mode & 90 FPS VR Game Mode** tuned for low-latency VRChat sessions.
+
 > [!NOTE]
 > **Yes, VRmin is vibe-coded.** It was built by describing what I wanted to an AI (Claude) and testing every
 > version on my own Mac and Quest. [More about that below.](#a-note-on-vibe-coding)
