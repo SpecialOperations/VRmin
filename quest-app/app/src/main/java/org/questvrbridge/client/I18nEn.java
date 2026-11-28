@@ -7,6 +7,13 @@ final class I18nEn {
     private I18nEn() { }
 
     static void fill(Map<String, String> m) {
+        m.put("1440\nEquilibrada", "1440\nBalanced");
+        m.put("1832\nNativa Quest Pro", "1832\nQuest Pro Native");
+        m.put("2048\nPara Macs Pro o Max", "2048\nFor Pro or Max Macs");
+        m.put("2304\nPara Macs Max o Ultra · con HEVC", "2304\nFor Max or Ultra Macs · with HEVC");
+        m.put("2560\nPara Macs Ultra · con HEVC", "2560\nFor Ultra Macs · with HEVC");
+        m.put("sin App ID: versión de prueba", "development build");
+        m.put("sin respuesta de la plataforma de Meta", "no response from Meta platform");
         m.put("Menú principal", "Main menu");
         m.put("Carga\nEl vacío de la pantalla de carga", "Loading\nThe loading screen's void");
         m.put("Entrando en VR…", "Entering VR…");

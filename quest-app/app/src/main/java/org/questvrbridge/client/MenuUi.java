@@ -502,9 +502,9 @@ final class MenuUi implements Link.Listener {
             host.set3DStrength(prefs().getInt("3dStrength", 30) / 100f);
             host.setLeds(prefs().getBoolean("leds", true));
             host.setLight(prefs().getInt("light", 50) / 50f);
-            host.setEnvironment(prefs().getInt("env", 0));
+            host.setEnvironment(prefs().getInt("env", 3));
         }
-        setTab(Link.I.isConnected() || (host.inVR() && Link.I.target() != null) ? TAB_DESK : TAB_MACS);
+        setTab(Link.I.isConnected() || (host.inVR() && Link.I.target() != null) ? TAB_GAMES : TAB_MACS);
     }
 
     private TextView wristButton;
@@ -1802,7 +1802,7 @@ final class MenuUi implements Link.Listener {
     private void renderRoom() {
         header(I18n.t("Salas"), I18n.t("El lugar donde estás en el Modo Studio."));
         choice(content, I18n.t("Lugar"), null, new String[]{I18n.t("Living\nCon TV y luces"), I18n.t("Espacio\nFlotás entre planetas, sin moverte"), I18n.t("Cine\nPantalla gigante"), I18n.t("Passthrough\nTu cuarto real: todo flota, sin moverte"), I18n.t("Carga\nEl vacío de la pantalla de carga")},
-                prefs().getInt("env", 0), i -> { prefs().edit().putInt("env", i).apply(); host.setEnvironment(i); }, true);
+                prefs().getInt("env", 3), i -> { prefs().edit().putInt("env", i).apply(); host.setEnvironment(i); }, true);
         content.addView(Ui.section(ctx, I18n.t("Portal")));
         toggle(content, null, I18n.t("Portal al cuarto real"), I18n.t("Dibujá un círculo alrededor de algo (por ejemplo, tu teclado) y esa zona se ve hasta que lo apagues"),
                 portalOn, on -> { portalOn = on; host.setPortal(on); if (on) showPortalHint(); else hidePortalHint(); });

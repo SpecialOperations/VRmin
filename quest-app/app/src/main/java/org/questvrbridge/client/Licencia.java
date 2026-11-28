@@ -23,7 +23,7 @@ final class Licencia {
     @SuppressWarnings({"rawtypes", "unchecked"})
     static void comprobar(Activity a, Resultado r) {
         String appId = a.getString(R.string.meta_app_id).trim();
-        if (appId.isEmpty()) { r.listo(true, "sin App ID: versión de prueba"); return; }
+        if (appId.isEmpty()) { r.listo(true, I18n.t("sin App ID: versión de prueba")); return; }
         if (cache != null) { r.listo(cache, null); return; }
         final Handler h = new Handler(Looper.getMainLooper());
         final boolean[] fin = {false};
@@ -52,6 +52,6 @@ final class Licencia {
             return;
         }
         h.post(bomba[0]);
-        h.postDelayed(() -> terminar.accept(false, "sin respuesta de la plataforma de Meta"), 15000);
+        h.postDelayed(() -> terminar.accept(false, I18n.t("sin respuesta de la plataforma de Meta")), 15000);
     }
 }

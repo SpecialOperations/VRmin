@@ -52,7 +52,7 @@ final class GameMenuUi implements Link.Listener {
     private final LinearLayout left, right, head;
     private boolean showGestures = false;
     // Imagen del juego (se guarda en la Mac): lo elegido acá hasta tocar «Aplicar»
-    private static final int[] EYES = {1024, 1280, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
+    private static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
     private int selEye = -1, selFps = -1, selMbps = -1, selFov = 0, selFovC = 1;
     private boolean showDetail = false, applied = false;
     private int custEye = -1, custFps = -1, custMbps = -1;   // lo último personalizado
@@ -550,7 +550,7 @@ final class GameMenuUi implements Link.Listener {
                 });
         if (showDetail || prof < 0) {
             pills(I18n.t("Nitidez"), I18n.t("Píxeles por ojo · más = la Mac trabaja más") + "\n" + I18n.t("Hay que volver a abrir el juego para que se aplique."),
-                    new String[]{"1024", "1280", "1536", "1832", "2048", "2304", "2560"}, selEye, i -> { selEye = i; applied = false; });
+                    new String[]{"1024", "1280", "1440", "1536", "1832", "2048", "2304", "2560"}, selEye, i -> { selEye = i; applied = false; });
             pills(I18n.t("Fluidez"), I18n.t("Cuadros por segundo del visor"),
                     new String[]{"72 Hz", "90 Hz", "120 Hz"}, selFps, i -> { selFps = i; applied = false; });
             pills(I18n.t("Calidad de imagen"), I18n.t("Más = menos manchas, pide más al Wi-Fi"),

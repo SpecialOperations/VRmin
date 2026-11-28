@@ -1280,9 +1280,9 @@ static std::atomic<bool> g_sgsr{false};
 static std::atomic<float> g_3dStrength{0.008f};
 static std::atomic<bool> g_leds{true};
 static std::atomic<float> g_lightGain{1.0f};   // brillo de la pantalla y de las luces de atrás
-static std::atomic<int> g_env{0};              // 0 living, 1 espacio, 2 cine, 3 passthrough (tu cuarto real, sin moverte), 4 carga (el vacío de la pantalla de carga)
+static std::atomic<int> g_env{3};              // 0 living, 1 espacio, 2 cine, 3 passthrough (default: smooth 90 FPS real room), 4 carga
 static std::atomic<bool> g_envChanged{false};
-static std::atomic<int> g_envUser{0};          // la sala elegida (g_env es la que se dibuja: cambia en la mitad de la transición)
+static std::atomic<int> g_envUser{3};          // la sala elegida (g_env es la que se dibuja: cambia en la mitad de la transición)
 // Pantalla de carga: mientras se abre un juego (la pide la parte Java) se va a la sala «carga» con su panel adelante
 static std::atomic<bool> g_loading{false};
 static bool g_loadingNow = false;              // (hilo de dibujo) se está viendo la pantalla de carga
@@ -1871,6 +1871,7 @@ struct App {
     bool exitRequested = false;
     Swapchain sc[2];
     int baseEyeW = 0, baseEyeH = 0, maxEyeW = 4096, maxEyeH = 4096, scEyeVer = 0;
+    bool scForVideo = false;
     bool srgb = false;
 
     XrActionSet actionSet = XR_NULL_HANDLE;
@@ -8938,16 +8939,20 @@ static void renderFrame(App &app) {
     }
     XrCompositionLayerProjectionView pv[2];
     XrCompositionLayerSpaceWarpInfoFB swInfo[2];
-    // Resize eye swapchains to match the incoming host resolution (preserving panel aspect ratio)
-    // so high-res Obelisk FX streams (1832–2560 px) are never bottlenecked by Meta's default swapchain size.
+    // Resize eye swapchains ONLY while streaming VR game video so Studio Mode never pays
+    // multi-megapixel 3D room rasterization cost on the mobile GPU (keeps Studio locked at 90 FPS).
     {
         int ev = g_eyeVer.load();
         int reqEye = g_targetEye.load();
-        if (ev != app.scEyeVer && reqEye >= 512 && app.baseEyeW > 0 && app.baseEyeH > 0) {
-            app.scEyeVer = ev;
-            float aspect = (float)app.baseEyeH / (float)app.baseEyeW;
-            int tw = std::max(app.baseEyeW, std::min(app.maxEyeW, (reqEye + 15) & ~15));
-            int th = std::max(app.baseEyeH, std::min(app.maxEyeH, ((int)lroundf((float)tw * aspect) + 15) & ~15));
+        if (app.baseEyeW > 0 && app.baseEyeH > 0 && (showVideo != app.scForVideo || (showVideo && ev != app.scEyeVer))) {
+            app.scForVideo = showVideo;
+            if (showVideo) app.scEyeVer = ev;
+            int tw = app.baseEyeW, th = app.baseEyeH;
+            if (showVideo && reqEye >= 512) {
+                float aspect = (float)app.baseEyeH / (float)app.baseEyeW;
+                tw = std::max(app.baseEyeW, std::min(app.maxEyeW, (reqEye + 15) & ~15));
+                th = std::max(app.baseEyeH, std::min(app.maxEyeH, ((int)lroundf((float)tw * aspect) + 15) & ~15));
+            }
             if (tw != app.sc[0].w || th != app.sc[0].h) {
                 bool ok = true;
                 for (int e = 0; e < 2; e++) {
@@ -8964,7 +8969,7 @@ static void renderFrame(App &app) {
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 if (ok) {
                     app.fovState = -1;
-                    sendLog("Swapchains de ojos ajustados a %dx%d por ojo (pedido %d px)", app.sc[0].w, app.sc[0].h, reqEye);
+                    sendLog("Eye swapchains set to %dx%d per eye (%s)", app.sc[0].w, app.sc[0].h, showVideo ? "game" : "studio");
                 }
             }
         }
@@ -9052,7 +9057,9 @@ static void renderFrame(App &app) {
             glClearColor(0, 0, 0, 0);
             glClear(GL_COLOR_BUFFER_BIT);
         } else if (app.anchor && app.roomProg) {
-            rw = (int)(s.w * 0.85f) & ~1; rh = (int)(s.h * 0.85f) & ~1;
+            float roomScale = std::min(0.75f, 960.f / std::max(1, s.w));
+            rw = std::max(64, ((int)(s.w * roomScale)) & ~1);
+            rh = std::max(64, ((int)(s.h * roomScale)) & ~1);
             glViewport(0, 0, rw, rh);
             if (e == 0) roomT0 = nowMs();
             renderRoom(app, views[e], haveTv ? &tvInfo : nullptr);
@@ -9357,11 +9364,12 @@ static void renderFrame(App &app) {
     portalUpdate();
     // Durante un juego, la cámara y las manos solo si se activaron las manos en el juego (experimental)
     const bool handsHere = showUi || (g_inGameNow && g_gameHands);
-    camSetActive(!g_inGameNow || g_gameHands);
-    if (!g_inGameNow || g_gameHands) camFrameUpdate(app, fs.predictedDisplayTime); else g_camMode = false;
-    // Sala passthrough: tus manos y controles sobre las pantallas con el passthrough del propio visor (proyectado sobre
-    // su forma), así calzan con tu mano real de al lado. Con la cámara de VRmin la imagen quedaba más chica y corrida.
+    // Sala passthrough: Meta's hardware passthrough already renders your real room and hands at 90 FPS,
+    // so skip opening/polling the heavy NDK camera feed in Passthrough Studio mode.
     const bool ptRoom = g_env == 3 && !g_inGameNow && app.ptRunning && g_rh.ok;
+    const bool needCam = (!g_inGameNow && !ptRoom) || (g_inGameNow && g_gameHands);
+    camSetActive(needCam);
+    if (needCam) camFrameUpdate(app, fs.predictedDisplayTime); else g_camMode = false;
     const bool useCam = g_camMode && !ptRoom;
     realHandsUpdate(app, fs.predictedDisplayTime, handsHere && valid && g_realHands, useCam, g_camT);
     XrCompositionLayerPassthroughFB ptHands{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
