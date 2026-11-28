@@ -44,6 +44,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeUiTick();
     static native void nativeSetRealHands(boolean on);
     static native void nativeSetCameraAllowed(boolean on);
+    static native void nativeSetFaceTrackingAllowed(boolean eye, boolean face);
     static native void nativeSetHandSat(float sat);
     static native void nativeSetEdgeSoft(float v);
     static native void nativeToggleInputLock();
@@ -164,6 +165,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             if (!toolbars.containsKey(TV_ID)) createToolbar(TV_ID, tv);   // (puede haberla creado ya el cambio de ambiente)
         }
         askCamera();
+        askFaceTracking();
         nativeSetGameHands(prefs().getBoolean("gameHands", false));
         nativeSetHandGestures(prefs().getBoolean("handGestures", true));
         applyHandAngles();
@@ -174,7 +176,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         nativeSetCableOnly(prefs().getBoolean("cableOnly", false));
         applyGestures();
         nativeSetHandMove(prefs().getBoolean("handMove", true));
-        nativeSetFrameGen(0);   // (generar cuadros: apagado; no mejoraba lo que se ve)
+        nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
         // Cable USB-C (Horizon OS 2.5+): si está, la Mac se encuentra y se conecta por ahí
         UsbLink.I.start(this, (h, ifn) -> nativeSetUsbNet(h, ifn));
@@ -442,9 +444,36 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         });
     }
 
+    /// Seguimiento de ojos y cara (Quest Pro → VRCFaceTracking / VRChat OSC)
+    private static final String EYE_TRACKING_PERM = "com.oculus.permission.EYE_TRACKING";
+    private static final String FACE_TRACKING_PERM = "com.oculus.permission.FACE_TRACKING";
+    private static final int FACE_REQUEST = 43;
+
+    private void askFaceTracking() {
+        try {
+            boolean eyeOk = checkSelfPermission(EYE_TRACKING_PERM) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            boolean faceOk = checkSelfPermission(FACE_TRACKING_PERM) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            nativeSetFaceTrackingAllowed(eyeOk, faceOk);
+            if (!eyeOk || !faceOk) {
+                java.util.ArrayList<String> req = new java.util.ArrayList<>();
+                if (!eyeOk) req.add(EYE_TRACKING_PERM);
+                if (!faceOk) req.add(FACE_TRACKING_PERM);
+                requestPermissions(req.toArray(new String[0]), FACE_REQUEST);
+            }
+        } catch (Exception e) {
+            nativeSetFaceTrackingAllowed(false, false);
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (code == FACE_REQUEST) {
+            boolean eyeOk = checkSelfPermission(EYE_TRACKING_PERM) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            boolean faceOk = checkSelfPermission(FACE_TRACKING_PERM) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            nativeSetFaceTrackingAllowed(eyeOk, faceOk);
+            return;
+        }
         boolean ok = results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (code == MIC_REQUEST) { nativeSetMicAllowed(ok); return; }
         if (code != CAMERA_REQUEST) return;

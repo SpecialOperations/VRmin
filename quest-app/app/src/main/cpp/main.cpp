@@ -1952,6 +1952,21 @@ struct App {
     bool hasTriMesh = false, hasHandTracking = false, hasHandMesh = false, hasHandAim = false;   // manos reales
     bool hasRenderModel = false, hasTimespec = false, hasSimul = false;
     bool hasSpaceWarp = false;           // generación de cuadros de Meta (Application SpaceWarp)
+    bool hasEyeTrack = false, hasFaceTrack2 = false, hasFaceTrack = false;
+    bool eyeTrackChecked = false, faceTrackChecked = false, faceTrackLogged = false;
+    XrEyeTrackerFB eyeTracker = XR_NULL_HANDLE;
+    XrFaceTracker2FB faceTracker2 = XR_NULL_HANDLE;
+    XrFaceTrackerFB faceTracker = XR_NULL_HANDLE;
+    PFN_xrCreateEyeTrackerFB xrCreateEyeTrackerFB = nullptr;
+    PFN_xrDestroyEyeTrackerFB xrDestroyEyeTrackerFB = nullptr;
+    PFN_xrGetEyeGazesFB xrGetEyeGazesFB = nullptr;
+    PFN_xrCreateFaceTracker2FB xrCreateFaceTracker2FB = nullptr;
+    PFN_xrDestroyFaceTracker2FB xrDestroyFaceTracker2FB = nullptr;
+    PFN_xrGetFaceExpressionWeights2FB xrGetFaceExpressionWeights2FB = nullptr;
+    PFN_xrCreateFaceTrackerFB xrCreateFaceTrackerFB = nullptr;
+    PFN_xrDestroyFaceTrackerFB xrDestroyFaceTrackerFB = nullptr;
+    PFN_xrGetFaceExpressionWeightsFB xrGetFaceExpressionWeightsFB = nullptr;
+    double lastFaceSendMs = 0;
     uint32_t frameSeq = 0;               // cuántos cuadros nuevos del juego llegaron   // modelo del control, reloj de la cámara, manos y controles a la vez
     XrPassthroughFB pt = XR_NULL_HANDLE;
     XrPassthroughLayerFB ptLayer = XR_NULL_HANDLE;
@@ -2292,6 +2307,10 @@ static bool initXR(App &app) {
     }
     // Transparencia por capa (aparecer y desaparecer suave)
     if (hasExt(exts, XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME)) { enable.push_back(XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME); app.hasColorScale = true; }
+    // Quest Pro Eye & Face Tracking (VRCFaceTracking / VRChat OSC via Obelisk FX)
+    if (hasExt(exts, XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME)) { enable.push_back(XR_FB_EYE_TRACKING_SOCIAL_EXTENSION_NAME); app.hasEyeTrack = true; }
+    if (hasExt(exts, XR_FB_FACE_TRACKING2_EXTENSION_NAME)) { enable.push_back(XR_FB_FACE_TRACKING2_EXTENSION_NAME); app.hasFaceTrack2 = true; }
+    if (hasExt(exts, XR_FB_FACE_TRACKING_EXTENSION_NAME)) { enable.push_back(XR_FB_FACE_TRACKING_EXTENSION_NAME); app.hasFaceTrack = true; }
 
     XrInstanceCreateInfoAndroidKHR ai{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     ai.applicationVM = app.android->activity->vm;
@@ -2318,6 +2337,21 @@ static bool initXR(App &app) {
     if (app.hasRefresh) {
         xrGetInstanceProcAddr(app.instance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&app.xrRequestDisplayRefreshRateFB);
         xrGetInstanceProcAddr(app.instance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction *)&app.xrEnumerateDisplayRefreshRatesFB);
+    }
+    if (app.hasEyeTrack) {
+        xrGetInstanceProcAddr(app.instance, "xrCreateEyeTrackerFB", (PFN_xrVoidFunction *)&app.xrCreateEyeTrackerFB);
+        xrGetInstanceProcAddr(app.instance, "xrDestroyEyeTrackerFB", (PFN_xrVoidFunction *)&app.xrDestroyEyeTrackerFB);
+        xrGetInstanceProcAddr(app.instance, "xrGetEyeGazesFB", (PFN_xrVoidFunction *)&app.xrGetEyeGazesFB);
+    }
+    if (app.hasFaceTrack2) {
+        xrGetInstanceProcAddr(app.instance, "xrCreateFaceTracker2FB", (PFN_xrVoidFunction *)&app.xrCreateFaceTracker2FB);
+        xrGetInstanceProcAddr(app.instance, "xrDestroyFaceTracker2FB", (PFN_xrVoidFunction *)&app.xrDestroyFaceTracker2FB);
+        xrGetInstanceProcAddr(app.instance, "xrGetFaceExpressionWeights2FB", (PFN_xrVoidFunction *)&app.xrGetFaceExpressionWeights2FB);
+    }
+    if (app.hasFaceTrack) {
+        xrGetInstanceProcAddr(app.instance, "xrCreateFaceTrackerFB", (PFN_xrVoidFunction *)&app.xrCreateFaceTrackerFB);
+        xrGetInstanceProcAddr(app.instance, "xrDestroyFaceTrackerFB", (PFN_xrVoidFunction *)&app.xrDestroyFaceTrackerFB);
+        xrGetInstanceProcAddr(app.instance, "xrGetFaceExpressionWeightsFB", (PFN_xrVoidFunction *)&app.xrGetFaceExpressionWeightsFB);
     }
 
     XrGraphicsBindingOpenGLESAndroidKHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR};
@@ -2602,6 +2636,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetCameraAllowed(JNIEnv *, jclass, jboolean on) {
     g_camAllowed = on ? 1 : 0;
     if (!on) snprintf(g_camStatus, sizeof g_camStatus, "sin permiso de cámara (se usa el passthrough de Meta)");
+}
+
+static std::atomic<int> g_eyeAllowed{-1}, g_faceAllowed{-1};
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetFaceTrackingAllowed(JNIEnv *, jclass, jboolean eye, jboolean face) {
+    g_eyeAllowed = eye ? 1 : 0;
+    g_faceAllowed = face ? 1 : 0;
 }
 
 template <class T> static void xrProc(App &app, const char *name, T &fn) { xrGetInstanceProcAddr(app.instance, name, (PFN_xrVoidFunction *)&fn); }
@@ -8571,6 +8612,139 @@ static void applyHaptics(App &app) {
     }
 }
 
+// Quest Pro Eye Tracking (XR_FB_eye_tracking_social) + Face Tracking (XR_FB_face_tracking2 / v1)
+// Streams compact binary packet 0x0C to Mac host (ObeliskVRRenderer) for VRCFaceTracking / VRChat OSC.
+static void faceTrackingUpdate(App &app, XrTime displayTime) {
+    if (g_sock.load() < 0) return;
+
+    if (app.hasEyeTrack && app.eyeTracker == XR_NULL_HANDLE && !app.eyeTrackChecked && g_eyeAllowed.load() == 1) {
+        app.eyeTrackChecked = true;
+        XrSystemEyeTrackingPropertiesFB ep{XR_TYPE_SYSTEM_EYE_TRACKING_PROPERTIES_FB};
+        XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
+        sp.next = &ep;
+        if (XR_SUCCEEDED(xrGetSystemProperties(app.instance, app.system, &sp)) && ep.supportsEyeTracking && app.xrCreateEyeTrackerFB) {
+            XrEyeTrackerCreateInfoFB ci{XR_TYPE_EYE_TRACKER_CREATE_INFO_FB};
+            XrResult r = app.xrCreateEyeTrackerFB(app.session, &ci, &app.eyeTracker);
+            LOGI("Eye Tracking (XR_FB_eye_tracking_social): %s (res=%d)", XR_SUCCEEDED(r) ? "OK" : "error", (int)r);
+            if (XR_FAILED(r)) app.eyeTracker = XR_NULL_HANDLE;
+        }
+    }
+
+    if ((app.hasFaceTrack2 || app.hasFaceTrack) && app.faceTracker2 == XR_NULL_HANDLE && app.faceTracker == XR_NULL_HANDLE
+        && !app.faceTrackChecked && g_faceAllowed.load() == 1) {
+        app.faceTrackChecked = true;
+        if (app.hasFaceTrack2 && app.xrCreateFaceTracker2FB) {
+            XrSystemFaceTrackingProperties2FB fp2{XR_TYPE_SYSTEM_FACE_TRACKING_PROPERTIES2_FB};
+            XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
+            sp.next = &fp2;
+            if (XR_SUCCEEDED(xrGetSystemProperties(app.instance, app.system, &sp)) && fp2.supportsVisualFaceTracking) {
+                XrFaceTrackingDataSource2FB ds[1] = { XR_FACE_TRACKING_DATA_SOURCE2_VISUAL_FB };
+                XrFaceTrackerCreateInfo2FB ci{XR_TYPE_FACE_TRACKER_CREATE_INFO2_FB};
+                ci.faceExpressionSet = XR_FACE_EXPRESSION_SET2_DEFAULT_FB;
+                ci.requestedDataSourceCount = 1;
+                ci.requestedDataSources = ds;
+                XrResult r = app.xrCreateFaceTracker2FB(app.session, &ci, &app.faceTracker2);
+                LOGI("Face Tracking v2 (70 expr): %s (res=%d)", XR_SUCCEEDED(r) ? "OK" : "error", (int)r);
+                if (XR_FAILED(r)) app.faceTracker2 = XR_NULL_HANDLE;
+            }
+        }
+        if (app.faceTracker2 == XR_NULL_HANDLE && app.hasFaceTrack && app.xrCreateFaceTrackerFB) {
+            XrSystemFaceTrackingPropertiesFB fp{XR_TYPE_SYSTEM_FACE_TRACKING_PROPERTIES_FB};
+            XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
+            sp.next = &fp;
+            if (XR_SUCCEEDED(xrGetSystemProperties(app.instance, app.system, &sp)) && fp.supportsFaceTracking) {
+                XrFaceTrackerCreateInfoFB ci{XR_TYPE_FACE_TRACKER_CREATE_INFO_FB};
+                ci.faceExpressionSet = XR_FACE_EXPRESSION_SET_DEFAULT_FB;
+                XrResult r = app.xrCreateFaceTrackerFB(app.session, &ci, &app.faceTracker);
+                LOGI("Face Tracking v1 (63 expr): %s (res=%d)", XR_SUCCEEDED(r) ? "OK" : "error", (int)r);
+                if (XR_FAILED(r)) app.faceTracker = XR_NULL_HANDLE;
+            }
+        }
+    }
+
+    if (app.eyeTracker == XR_NULL_HANDLE && app.faceTracker2 == XR_NULL_HANDLE && app.faceTracker == XR_NULL_HANDLE) return;
+
+    const double tNow = nowMs();
+    if (tNow - app.lastFaceSendMs < 16.0) return;
+    app.lastFaceSendMs = tNow;
+
+    uint8_t flags = 0;
+    float leftQ[4] = {0, 0, 0, 1}, rightQ[4] = {0, 0, 0, 1}, eyeConf[2] = {0, 0};
+    if (app.eyeTracker != XR_NULL_HANDLE && app.viewSpace != XR_NULL_HANDLE && app.xrGetEyeGazesFB) {
+        XrEyeGazesInfoFB gi{XR_TYPE_EYE_GAZES_INFO_FB};
+        gi.baseSpace = app.viewSpace;
+        gi.time = displayTime;
+        XrEyeGazesFB gazes{XR_TYPE_EYE_GAZES_FB};
+        if (XR_SUCCEEDED(app.xrGetEyeGazesFB(app.eyeTracker, &gi, &gazes))) {
+            if (gazes.gaze[0].isValid) {
+                flags |= 0x01;
+                leftQ[0] = gazes.gaze[0].gazePose.orientation.x;
+                leftQ[1] = gazes.gaze[0].gazePose.orientation.y;
+                leftQ[2] = gazes.gaze[0].gazePose.orientation.z;
+                leftQ[3] = gazes.gaze[0].gazePose.orientation.w;
+                eyeConf[0] = gazes.gaze[0].gazeConfidence;
+            }
+            if (gazes.gaze[1].isValid) {
+                flags |= 0x02;
+                rightQ[0] = gazes.gaze[1].gazePose.orientation.x;
+                rightQ[1] = gazes.gaze[1].gazePose.orientation.y;
+                rightQ[2] = gazes.gaze[1].gazePose.orientation.z;
+                rightQ[3] = gazes.gaze[1].gazePose.orientation.w;
+                eyeConf[1] = gazes.gaze[1].gazeConfidence;
+            }
+        }
+    }
+
+    float weights[XR_FACE_EXPRESSION2_COUNT_FB] = {};
+    float confs[2] = {};
+    uint16_t weightCount = 0;
+    if (app.faceTracker2 != XR_NULL_HANDLE && app.xrGetFaceExpressionWeights2FB) {
+        XrFaceExpressionInfo2FB fi{XR_TYPE_FACE_EXPRESSION_INFO2_FB};
+        fi.time = displayTime;
+        XrFaceExpressionWeights2FB fw{XR_TYPE_FACE_EXPRESSION_WEIGHTS2_FB};
+        fw.weightCount = XR_FACE_EXPRESSION2_COUNT_FB;
+        fw.weights = weights;
+        fw.confidenceCount = XR_FACE_CONFIDENCE2_COUNT_FB;
+        fw.confidences = confs;
+        if (XR_SUCCEEDED(app.xrGetFaceExpressionWeights2FB(app.faceTracker2, &fi, &fw)) && fw.isValid) {
+            flags |= 0x04 | 0x08;
+            weightCount = XR_FACE_EXPRESSION2_COUNT_FB;
+        }
+    } else if (app.faceTracker != XR_NULL_HANDLE && app.xrGetFaceExpressionWeightsFB) {
+        XrFaceExpressionInfoFB fi{XR_TYPE_FACE_EXPRESSION_INFO_FB};
+        fi.time = displayTime;
+        XrFaceExpressionWeightsFB fw{XR_TYPE_FACE_EXPRESSION_WEIGHTS_FB};
+        fw.weightCount = XR_FACE_EXPRESSION_COUNT_FB;
+        fw.weights = weights;
+        fw.confidenceCount = XR_FACE_CONFIDENCE_COUNT_FB;
+        fw.confidences = confs;
+        if (XR_SUCCEEDED(app.xrGetFaceExpressionWeightsFB(app.faceTracker, &fi, &fw)) && fw.status.isValid) {
+            flags |= 0x04;
+            weightCount = XR_FACE_EXPRESSION_COUNT_FB;
+        }
+    }
+
+    if (flags == 0) return;
+    if (!app.faceTrackLogged) {
+        app.faceTrackLogged = true;
+        sendLog("Eye & Face Tracking activo (ojos=%s, cara=%s, expresiones=%u)",
+                (flags & 0x03) ? "sí" : "no", (flags & 0x04) ? "sí" : "no", (unsigned)weightCount);
+    }
+
+    std::string pkt;
+    pkt.resize(4 + 16 + 16 + 8 + weightCount * sizeof(float));
+    uint8_t *p = (uint8_t *)pkt.data();
+    p[0] = 0x0C;
+    p[1] = flags;
+    p[2] = (uint8_t)(weightCount & 0xFF);
+    p[3] = (uint8_t)((weightCount >> 8) & 0xFF);
+    memcpy(p + 4, leftQ, 16);
+    memcpy(p + 20, rightQ, 16);
+    memcpy(p + 36, eyeConf, 8);
+    if (weightCount > 0) memcpy(p + 44, weights, weightCount * sizeof(float));
+    sendPacket(pkt);
+}
+
 static void renderFrame(App &app) {
     XrFrameState fs{XR_TYPE_FRAME_STATE};
     if (XR_FAILED(xrWaitFrame(app.session, nullptr, &fs))) return;
@@ -8663,6 +8837,7 @@ static void renderFrame(App &app) {
         vigiaViews(app, fs.predictedDisplayTime, views[0], fv);
         sendPose(app, fv, fs.predictedDisplayTime);
     } else if (valid) sendPose(app, views, fs.predictedDisplayTime);
+    faceTrackingUpdate(app, fs.predictedDisplayTime);
     applyRefreshRate(app);
     latchFrame(app);
 
@@ -9420,6 +9595,9 @@ void android_main(android_app *a) {
     net.detach();
     dec.join();
     decoderDestroy();
+    if (app.eyeTracker && app.xrDestroyEyeTrackerFB) app.xrDestroyEyeTrackerFB(app.eyeTracker);
+    if (app.faceTracker2 && app.xrDestroyFaceTracker2FB) app.xrDestroyFaceTracker2FB(app.faceTracker2);
+    if (app.faceTracker && app.xrDestroyFaceTrackerFB) app.xrDestroyFaceTrackerFB(app.faceTracker);
     if (app.session) xrDestroySession(app.session);
     if (app.instance) xrDestroyInstance(app.instance);
     if (back2D) openWindow2D(a, env);

@@ -711,6 +711,7 @@ final class MenuUi implements Link.Listener {
     }
 
     private int lastRemoteHudRev = -1;
+    private int lastRemoteFrameGenRev = -1;
 
     @Override
     public void onState(JSONObject o) {
@@ -722,6 +723,14 @@ final class MenuUi implements Link.Listener {
             boolean on = o.optBoolean("remoteHud", false);
             prefs().edit().putBoolean("hud", on).apply();
             host.setHud(on);
+        }
+        // Remote Quest Frame Generation (Off / Auto-Fill / Half-Rate SpaceWarp) controlled from Obelisk FX
+        int fgRev = o.optInt("remoteFrameGenRev", 0);
+        if (fgRev > 0 && fgRev != lastRemoteFrameGenRev && o.has("remoteFrameGen") && !o.isNull("remoteFrameGen")) {
+            lastRemoteFrameGenRev = fgRev;
+            int mode = Math.max(0, Math.min(2, o.optInt("remoteFrameGen", 0)));
+            prefs().edit().putInt("frameGen", mode).apply();
+            host.setFrameGen(mode);
         }
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
         if (o.optBoolean("game") && !host.inVR() && !compact) {
