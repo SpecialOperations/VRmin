@@ -710,9 +710,19 @@ final class MenuUi implements Link.Listener {
         render();
     }
 
+    private int lastRemoteHudRev = -1;
+
     @Override
     public void onState(JSONObject o) {
         String st = o.optString("status");
+        // Remote Performance HUD toggle controlled from Obelisk FX on Mac
+        int hudRev = o.optInt("remoteHudRev", 0);
+        if (hudRev > 0 && hudRev != lastRemoteHudRev && o.has("remoteHud") && !o.isNull("remoteHud")) {
+            lastRemoteHudRev = hudRev;
+            boolean on = o.optBoolean("remoteHud", false);
+            prefs().edit().putBoolean("hud", on).apply();
+            host.setHud(on);
+        }
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
         if (o.optBoolean("game") && !host.inVR() && !compact) {
             if (!autoVr) { autoVr = true; host.enterVR(); }
@@ -1317,10 +1327,10 @@ final class MenuUi implements Link.Listener {
                 + ",\"mbps\":" + prefs().getInt("deskMbps", 20) + ",\"audio\":\"" + prefs().getString("deskAudio", "mac") + "\"}");
     }
 
-    // Opciones (lo que se guarda y cómo se muestra)
-    static final int[] EYES = {1024, 1280, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
-    private static final String[] EYE_NAMES = {"1024\nNormal", "1280\nAlta", "1536\nMuy alta", "1832\nMáxima · la Mac trabaja mucho más", "2048\nPara Macs Pro o Max · con foveated encoding",
-            "2304\nPara Macs Max o Ultra · con HEVC", "2560\nPara Macs Ultra · con HEVC y foveated encoding"};
+    // Opciones (lo que se guarda y cómo se muestra — sincronizadas 1:1 con Obelisk FX)
+    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
+    private static final String[] EYE_NAMES = {"1024\nNormal", "1280\nAlta", "1440\nEquilibrada", "1536\nMuy alta", "1832\nNativa Quest Pro", "2048\nPara Macs Pro o Max",
+            "2304\nPara Macs Max o Ultra · con HEVC", "2560\nPara Macs Ultra · con HEVC"};
     private static final String[] MBPS_NAMES = {"40 Mbps\nBaja", "70 Mbps\nMedia", "100 Mbps\nAlta", "150 Mbps\nMuy alta", "200 Mbps\nMáxima · mejor por cable"};
     private static final String[] CODECS = {"hevc", "h264"};
     private static final String[] AUDIOS = {"quest", "mac", "both"};
@@ -1381,8 +1391,8 @@ final class MenuUi implements Link.Listener {
     static final String[] FOVC_NAMES = {"Chico", "Medio", "Grande"};
     private int selFov = -1, selFovC = -1, selCodec = -1;
     private static final String[] MODE_NAMES = {"Apagado", "IA", "Lado a lado (SBS)", "Arriba/abajo"};
-    /// Ajustes de calidad predeterminados (los mismos que en VRmin Host): posiciones en EYES, FPSS y MBPSS
-    static final int[][] PRESETS = {{0, 0, 0}, {1, 1, 1}, {2, 1, 2}, {4, 1, 3}};
+    /// Ajustes de calidad predeterminados (los mismos que en Obelisk FX): posiciones en EYES, FPSS y MBPSS
+    static final int[][] PRESETS = {{0, 0, 0}, {2, 1, 2}, {4, 1, 3}, {5, 1, 4}};
     static final String[] PRESET_NAMES = {"Bajo", "Medio", "Alto", "Ultra"};
     static final String[] PRESET_FOR = {"MacBook Air con M1, o si el Wi-Fi es lento", "MacBook Air, Mac mini e iMac (M1 a M4)",
             "MacBook Pro y Mac mini con chip Pro", "Chip Max o Ultra (MacBook Pro, Mac Studio)"};
@@ -1473,12 +1483,8 @@ final class MenuUi implements Link.Listener {
         final boolean online = st != null;   // sin conexión: los ajustes del Quest igual se pueden cambiar
         JSONObject cfg = online ? st.optJSONObject("cfg") : null;
         if (cfg == null) cfg = new JSONObject();
-        if (online) {   // (los de los juegos vienen de la Mac: sin conexión no se tocan)
-            if (selEye < 0) selEye = indexOf(EYES, cfg.optInt("eye", 1024));
-            if (selFps < 0) selFps = indexOf(FPSS, cfg.optInt("fps", 90));
-            if (selMbps < 0) selMbps = indexOf(MBPSS, cfg.optInt("mbps", 70));
-            if (selAudio < 0) { String a = cfg.optString("audio", "quest"); selAudio = a.equals("mac") ? 1 : a.equals("both") ? 2 : 0; }
-            if (selFov < 0) { selFov = fovLevel(cfg); selFovC = fovSize(cfg); }
+        if (online) {   // (los de los juegos vienen de la Mac: sincronizar cada vez que cambian en Obelisk FX)
+            initQuality(cfg);
         }
         if (setPage != null && !host.inVR() && (setPage.equals("image") || setPage.equals("hands") || setPage.equals("laser") || setPage.equals("3d") || setPage.equals("height") || setPage.equals("move"))) setPage = null;
 
@@ -1509,7 +1515,10 @@ final class MenuUi implements Link.Listener {
                 toggle(content, "stats", I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"), prefs().getBoolean("hud", false),
                         on -> { prefs().edit().putBoolean("hud", on).apply(); host.setHud(on); });
             }
-            TextView about = Ui.label(ctx, I18n.t("VRmin ") + version() + I18n.t(" · en la Mac: VRmin Host"), 13, Ui.TEXT3, false);
+            String hostLabel = (online && st.optBoolean("obelisk"))
+                    ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
+                    : I18n.t("VRmin ") + version() + I18n.t(" · en la Mac: VRmin Host");
+            TextView about = Ui.label(ctx, hostLabel, 13, Ui.TEXT3, false);
             about.setPadding(dp(ctx, 6), dp(ctx, 26), 0, 0);
             content.addView(about);
             return;
@@ -1713,7 +1722,7 @@ final class MenuUi implements Link.Listener {
     }
 
     // Ajustes avanzados de los juegos (los guarda la Mac): escala de render, automática, campo de visión, controles de Index
-    static final int[] ADV_SCALES = {50, 60, 70, 80, 90, 100};
+    static final int[] ADV_SCALES = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
     static final int[] ADV_FOVS = {80, 85, 90, 95, 100};
     static void sendAdv(String scope, String field, String value) {
         Link.I.send("{\"type\":\"gamecfg\",\"scope\":\"" + scope + "\",\"" + field + "\":" + value + "}");
@@ -1852,14 +1861,20 @@ final class MenuUi implements Link.Listener {
         }
     }
 
-    /// Lo elegido en la calidad de los juegos arranca en lo que tiene la Mac
+    private String lastMacCfgKey = "";
+    /// Lo elegido en la calidad de los juegos se sincroniza en vivo con la Mac (Obelisk FX)
     private void initQuality(JSONObject cfg) {
-        if (selEye < 0) selEye = indexOf(EYES, cfg.optInt("eye", 1024));
-        if (selFps < 0) selFps = indexOf(FPSS, cfg.optInt("fps", 90));
-        if (selMbps < 0) selMbps = indexOf(MBPSS, cfg.optInt("mbps", 70));
-        if (selAudio < 0) { String a = cfg.optString("audio", "quest"); selAudio = a.equals("mac") ? 1 : a.equals("both") ? 2 : 0; }
-        if (selFov < 0) { selFov = fovLevel(cfg); selFovC = fovSize(cfg); }
-        if (selCodec < 0) selCodec = cfg.optString("codec", "hevc").equals("h264") ? 1 : 0;
+        String sig = cfg.optInt("eye", 1024) + "|" + cfg.optInt("fps", 90) + "|" + cfg.optInt("mbps", 70)
+                + "|" + cfg.optString("audio", "quest") + "|" + cfg.optString("fov", "0") + "|" + cfg.optString("codec", "hevc");
+        if (selEye < 0 || !sig.equals(lastMacCfgKey)) {
+            lastMacCfgKey = sig;
+            selEye = indexOf(EYES, cfg.optInt("eye", 1024));
+            selFps = indexOf(FPSS, cfg.optInt("fps", 90));
+            selMbps = indexOf(MBPSS, cfg.optInt("mbps", 70));
+            String a = cfg.optString("audio", "quest"); selAudio = a.equals("mac") ? 1 : a.equals("both") ? 2 : 0;
+            selFov = fovLevel(cfg); selFovC = fovSize(cfg);
+            selCodec = cfg.optString("codec", "hevc").equals("h264") ? 1 : 0;
+        }
     }
 
     /// Ajustes avanzados de un juego o de todos. withPicker: con el selector «Configurando» (en Ajustes); sin él, el de advKey

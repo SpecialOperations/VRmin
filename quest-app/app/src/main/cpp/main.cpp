@@ -92,6 +92,8 @@ static std::atomic<int> g_sock{-1};
 static std::mutex g_sendLock;
 static std::atomic<bool> g_running{true};
 static std::atomic<int> g_targetFps{90};
+static std::atomic<int> g_targetEye{0};
+static std::atomic<int> g_eyeVer{0};
 static std::atomic<bool> g_needKey{true};
 static std::atomic<uint32_t> g_framesIn{0}, g_framesDecoded{0}, g_framesDropped{0}, g_audioChunks{0};
 static std::string g_serverName;
@@ -472,7 +474,8 @@ static void decoderCreate(int w, int h, bool hevc) {
     g_vw = w; g_vh = h; g_hevc = hevc;
     const char *mime = hevc ? "video/hevc" : "video/avc";
     if (!g_reader) {
-        if (AImageReader_newWithUsage(w, h, AIMAGE_FORMAT_PRIVATE, AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 6, &g_reader) != AMEDIA_OK) {
+        int rw = std::max(w, 5120), rh = std::max(h, 2560);
+        if (AImageReader_newWithUsage(rw, rh, AIMAGE_FORMAT_PRIVATE, AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 6, &g_reader) != AMEDIA_OK) {
             LOGE("No se pudo crear AImageReader"); g_reader = nullptr; return;
         }
     }
@@ -1750,6 +1753,8 @@ static void networkLoop() {
                         size_t e = t.find("\"eye\":");
                         int eye = e != std::string::npos ? atoi(t.c_str() + e + 6) : 1024;
                         if (eye < 256 || eye > 4096) eye = 1024;
+                        g_targetEye = eye;
+                        g_eyeVer++;
                         // tamaño de lo que se codifica (con foveated encoding es más chico que lo que dibuja el juego)
                         int vw = (int)jsonNum(t, "\"vw\":"), vh = (int)jsonNum(t, "\"vh\":");
                         if (vw < 256 || vw > 8192 || vh < 256 || vh > 8192) { vw = eye * 2; vh = eye; }
@@ -1865,6 +1870,7 @@ struct App {
     bool sessionRunning = false;
     bool exitRequested = false;
     Swapchain sc[2];
+    int baseEyeW = 0, baseEyeH = 0, maxEyeW = 4096, maxEyeH = 4096, scEyeVer = 0;
     bool srgb = false;
 
     XrActionSet actionSet = XR_NULL_HANDLE;
@@ -2374,6 +2380,11 @@ static bool initXR(App &app) {
     for (int64_t f : fmts) if (f == GL_SRGB8_ALPHA8) { app.scFormat = f; app.srgb = true; break; }
     for (int e = 0; e < 2 && e < (int)vc; e++) {
         int w = (int)views[e].recommendedImageRectWidth, h = (int)views[e].recommendedImageRectHeight;
+        if (e == 0) {
+            app.baseEyeW = w; app.baseEyeH = h;
+            if (views[e].maxImageRectWidth >= (uint32_t)w) app.maxEyeW = (int)views[e].maxImageRectWidth;
+            if (views[e].maxImageRectHeight >= (uint32_t)h) app.maxEyeH = (int)views[e].maxImageRectHeight;
+        }
         createSwapchain(app, app.sc[e], w, h, 1);
         createSwapchain(app, app.overlay[e], w, h, 1);   // rayos de los controles en la sala
     }
@@ -8752,6 +8763,37 @@ static void renderFrame(App &app) {
     }
     XrCompositionLayerProjectionView pv[2];
     XrCompositionLayerSpaceWarpInfoFB swInfo[2];
+    // Resize eye swapchains to match the incoming host resolution (preserving panel aspect ratio)
+    // so high-res Obelisk FX streams (1832–2560 px) are never bottlenecked by Meta's default swapchain size.
+    {
+        int ev = g_eyeVer.load();
+        int reqEye = g_targetEye.load();
+        if (ev != app.scEyeVer && reqEye >= 512 && app.baseEyeW > 0 && app.baseEyeH > 0) {
+            app.scEyeVer = ev;
+            float aspect = (float)app.baseEyeH / (float)app.baseEyeW;
+            int tw = std::max(app.baseEyeW, std::min(app.maxEyeW, (reqEye + 15) & ~15));
+            int th = std::max(app.baseEyeH, std::min(app.maxEyeH, ((int)lroundf((float)tw * aspect) + 15) & ~15));
+            if (tw != app.sc[0].w || th != app.sc[0].h) {
+                bool ok = true;
+                for (int e = 0; e < 2; e++) {
+                    if (!createSwapchain(app, app.sc[e], tw, th, 1)) { ok = false; break; }
+                    if (app.depth[e]) {
+                        glBindRenderbuffer(GL_RENDERBUFFER, app.depth[e]);
+                        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, app.sc[e].w, app.sc[e].h);
+                        for (GLuint fb : app.sc[e].fbos) {
+                            glBindFramebuffer(GL_FRAMEBUFFER, fb);
+                            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, app.depth[e]);
+                        }
+                    }
+                }
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                if (ok) {
+                    app.fovState = -1;
+                    sendLog("Swapchains de ojos ajustados a %dx%d por ojo (pedido %d px)", app.sc[0].w, app.sc[0].h, reqEye);
+                }
+            }
+        }
+    }
     if (app.hasFoveation && app.fovState != (showVideo ? 0 : 1)) {
         app.fovState = showVideo ? 0 : 1;
         for (int e = 0; e < 2; e++) {
@@ -8888,6 +8930,11 @@ static void renderFrame(App &app) {
         }
     }
     XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    XrCompositionLayerSettingsFB videoLayerSettings{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
+    if (showVideo && app.hasLayerSettings) {
+        videoLayerSettings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB;
+        layer.next = &videoLayerSettings;
+    }
     layer.space = app.space;
     layer.viewCount = 2;
     layer.views = pv;
