@@ -128,7 +128,7 @@ final class GameMenuUi implements Link.Listener {
     private void render() {
         JSONObject st = Link.I.state();
         String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay")) + confirmQuit + showGestures + screensPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
-                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", true) + prefs().getBoolean("hud", false) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
+                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
                 + selEye + selFps + selMbps + selFov + selFovC + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
                 + host.isWindowOpen(WindowUi.MONITOR_ID) + calMsg;
         if (key.equals(drawnKey)) return;
@@ -200,7 +200,7 @@ final class GameMenuUi implements Link.Listener {
 
         left.addView(Ui.section(ctx, I18n.t("Ajustes")));
         LinearLayout hn = Ui.row(ctx, "hand", I18n.t("Manos y láser"),
-                prefs().getBoolean("handGestures", true) ? I18n.t("Jugar con las manos · ángulo de las manos del juego") : I18n.t("Jugar con las manos: apagado"));
+                prefs().getBoolean("handGestures", false) ? I18n.t("Jugar con las manos · ángulo de las manos del juego") : I18n.t("Jugar con las manos: apagado"));
         hn.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
         hn.setOnClickListener(v -> { handsPage = true; drawnKey = ""; render(); slide(1); });
         left.addView(hn);
@@ -315,12 +315,12 @@ final class GameMenuUi implements Link.Listener {
         list = left;
         left.addView(Ui.section(ctx, I18n.t("Jugar con las manos")));
         toggle(I18n.t("Jugar con las manos (experimental)"), I18n.t("Sin controles, tus manos hacen de control con gestos. No se recomienda en juegos rápidos."),
-                prefs().getBoolean("handGestures", true), on -> { prefs().edit().putBoolean("handGestures", on).apply(); host.setHandGestures(on); });
+                prefs().getBoolean("handGestures", false), on -> { prefs().edit().putBoolean("handGestures", on).apply(); host.setHandGestures(on); });
         LinearLayout gn = Ui.row(ctx, "hand", I18n.t("Gestos de las manos"), I18n.t("Joystick virtual, qué hace cada gesto y macros (con dibujos)"));
         gn.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
         gn.setOnClickListener(v -> { handsPage = false; gesturesPage = true; drawnKey = ""; render(); slide(1); });
         left.addView(gn);
-        if (prefs().getBoolean("handGestures", true)) {
+        if (prefs().getBoolean("handGestures", false)) {
             LinearLayout cr = Ui.row(ctx, "hand", I18n.t("Calibrar las manos"), I18n.t("Con los controles en la mano: después, sin controles, el juego ve tus manos como si los tuvieras agarrados"));
             TextView go = Ui.primary(ctx, I18n.t("Calibrar"));
             go.setOnClickListener(v -> { if (calMsg == null) calibrate(5); });

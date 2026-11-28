@@ -899,7 +899,7 @@ static std::atomic<bool> g_gameMenu{false};      // el menú del juego está abi
 static std::atomic<bool> g_gameHidden{false};    // «Menú principal» desde el menú del juego: el juego sigue abierto, se ve la sala
 static std::atomic<bool> g_gameHands{false};     // manos reales también durante el juego (experimental)
 static std::atomic<bool> g_steamVR{false};       // el juego corre con SteamVR real (lo avisa la Mac): se le mandan los dedos
-static std::atomic<bool> g_handGestures{true};
+static std::atomic<bool> g_handGestures{false};
 // Ajuste del ángulo de las manos y el láser en los juegos (grados, se suma a lo de fábrica):
 // inclinación (arriba/abajo) y giro (sobre el eje largo de la mano). Vale con manos y con controles.
 static std::atomic<float> g_gripPitch[2] = {{0.f}, {0.f}}, g_gripRoll[2] = {{0.f}, {0.f}};   // [0] izquierda · [1] derecha
@@ -2562,6 +2562,8 @@ struct RealHands {
         bool tipOk = false; float tip[3] = {0, 0, 0}; // punta del índice (para dibujar el portal)
         // Gestos como control (para los juegos): valores de 0 a 1 y botones
         float gTrig = 0, gGrip = 0, gPinchMid = 0, gPinchRing = 0, gPinchLittle = 0;
+        float gCurlIdx = 0;
+        bool gThumbNear = false;
         bool gStickClick = false, gStickOn = false;
         float gStick[2] = {0, 0};
         float gPalm[3] = {0, 0, 0}, gStickOrigin[3] = {0, 0, 0};
@@ -2570,6 +2572,8 @@ struct RealHands {
         float gPointO[3] = {0, 0, 0}, gPointD[3] = {0, 0, -1};   // punta del índice y hacia dónde apunta
         bool gGripOk = false;
         XrPosef palmPose{}; bool palmOk = false;      // la palma (para la calibración con los controles)
+        XrHandJointLocationEXT lastJl[XR_HAND_JOINT_COUNT_EXT]{};   // last tracked joints from realHandsTrack()
+        bool lastJlOk = false;
         // Gestos configurables (ver g_gm): valor de cada gesto (0 a 1), joystick virtual y el control que resulta
         float gv[9] = {0};
         bool joyOn = false; float joyAnchor[3] = {0, 0, 0};
@@ -2613,7 +2617,7 @@ static RealHands::Hand::VCtl vctl(int h) {
     }
     return v;
 }
-static bool g_ctlInUse = false;               // hay un control en uso (entonces no se usan las manos)
+static bool g_ctlInUse[2] = {false, false};   // per-hand controller-in-use (0: left, 1: right)
 static std::atomic<bool> g_handsOff{false};   // seguimiento de manos apagado del todo (solo controles)
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetHandTracking(JNIEnv *, jclass, jboolean on) { g_handsOff = !on; }
@@ -3150,6 +3154,18 @@ static void handGestures(RealHands::Hand &H, int side, const XrHandJointLocation
     float three = (cMid + cRing + cLit) / 3.f;
     float thumbToIdx = dist(P(XR_HAND_JOINT_THUMB_TIP_EXT), P(XR_HAND_JOINT_INDEX_INTERMEDIATE_EXT));
     float thumbToPalm = dist(P(XR_HAND_JOINT_THUMB_TIP_EXT), palm);
+    H.gCurlIdx = cIdx;
+    H.gThumbNear = (thumbToPalm < 0.055f || thumbToIdx < 0.045f);
+    // Geometric pinch fallback when Meta's XR_FB_hand_tracking_aim drops AIM_VALID_BIT_FB or sets
+    // SYSTEM_GESTURE_BIT_FB (very frequent on the right hand), so pinches/trigger/A/B never stall.
+    auto geoPinch = [&](int tip) {
+        float d = dist(P(XR_HAND_JOINT_THUMB_TIP_EXT), P(tip));
+        return std::min(1.f, std::max(0.f, 1.f - (d - 0.015f) / 0.035f));
+    };
+    const float pIdx = H.aimValid ? aim.pinchStrengthIndex  : geoPinch(XR_HAND_JOINT_INDEX_TIP_EXT);
+    const float pMid = H.aimValid ? aim.pinchStrengthMiddle : geoPinch(XR_HAND_JOINT_MIDDLE_TIP_EXT);
+    const float pRng = H.aimValid ? aim.pinchStrengthRing   : geoPinch(XR_HAND_JOINT_RING_TIP_EXT);
+    const float pLit = H.aimValid ? aim.pinchStrengthLittle : geoPinch(XR_HAND_JOINT_LITTLE_TIP_EXT);
     bool fist = three > 0.75f && cIdx > 0.7f;
     bool stick = fist && thumbToIdx < 0.03f;
     if (stick && !H.gStickOn) for (int k = 0; k < 3; k++) H.gStickOrigin[k] = palm[k];
@@ -3165,9 +3181,9 @@ static void handGestures(RealHands::Hand &H, int side, const XrHandJointLocation
         H.gStick[0] = ax(d[0] * r[0] + d[1] * r[1]);
         H.gStick[1] = ax(d[0] * f[0] + d[1] * f[1]);
     } else { H.gStick[0] = H.gStick[1] = 0; }
-    H.gTrig = stick ? 0.f : aim.pinchStrengthIndex;
+    H.gTrig = stick ? 0.f : pIdx;
     H.gGrip = stick ? 0.f : (cIdx < 0.6f ? std::min(1.f, std::max(0.f, (three - 0.4f) / 0.4f)) : 0.f);
-    H.gPinchMid = aim.pinchStrengthMiddle; H.gPinchRing = aim.pinchStrengthRing; H.gPinchLittle = aim.pinchStrengthLittle;
+    H.gPinchMid = pMid; H.gPinchRing = pRng; H.gPinchLittle = pLit;
     H.gStickClick = !fist && three < 0.3f && thumbToPalm < 0.04f;
     // «Pistola» (para moverte por la sala): índice estirado, mayor/anular/meñique cerrados; «disparo» = bajar el pulgar
     {
@@ -3187,10 +3203,11 @@ static void handGestures(RealHands::Hand &H, int side, const XrHandJointLocation
         const int *map = g_gm[prof][side];
         const float *tt = P(XR_HAND_JOINT_THUMB_TIP_EXT);
         float gv[G_N];
-        gv[G_PI] = aim.pinchStrengthIndex; gv[G_PM] = aim.pinchStrengthMiddle;
-        gv[G_PR] = aim.pinchStrengthRing; gv[G_PL] = aim.pinchStrengthLittle;
+        gv[G_PI] = pIdx; gv[G_PM] = pMid;
+        gv[G_PR] = pRng; gv[G_PL] = pLit;
         gv[G_FIST] = fist ? 1.f : 0.f;
-        gv[G_GRAB] = cIdx < 0.6f ? std::min(1.f, std::max(0.f, (three - 0.4f) / 0.4f)) : 0.f;
+        // Allow smooth grip even when index also closes into a fist, unless G_FIST has its own mapping
+        gv[G_GRAB] = (map[G_FIST] == 0 || cIdx < 0.6f) ? std::min(1.f, std::max(0.f, (three - 0.4f) / 0.4f)) : 0.f;
         gv[G_POINT] = H.gPoint ? 1.f : 0.f;
         gv[G_THUMBPALM] = H.gStickClick ? 1.f : 0.f;
         gv[G_THUMBUP] = (fist && thumbToIdx > 0.055f) ? 1.f : 0.f;
@@ -3219,7 +3236,7 @@ static void handGestures(RealHands::Hand &H, int side, const XrHandJointLocation
             }
         } else if (jm == 2) {
             // como VRChat: pellizcá el mayor con el pulgar y arrastrá desde ahí
-            const bool want = H.joyOn ? aim.pinchStrengthMiddle > 0.5f : aim.pinchStrengthMiddle > 0.85f;
+            const bool want = H.joyOn ? pMid > 0.5f : pMid > 0.85f;
             if (want) {
                 if (!H.joyOn) for (int k = 0; k < 3; k++) H.joyAnchor[k] = tt[k];
                 on = true;
@@ -3257,44 +3274,25 @@ static void handGestures(RealHands::Hand &H, int side, const XrHandJointLocation
         }
         H.v = v; H.vo = vo;
     }
-    // Pose de agarre como la de un control (convención de OpenXR): X = normal de la palma (afuera de la palma en
-    // la izquierda, desde el dorso en la derecha: en las dos, hacia la derecha con las palmas enfrentadas);
-    // -Z = del meñique al pulgar (el tubo que forman los dedos al cerrar la mano); origen un poco delante de la palma
+    // OpenXR Touch-controller /input/grip/pose directly from XR_HAND_JOINT_PALM_EXT:
+    // In XR_EXT_hand_tracking, palm +Y = dorsal (back of hand), palm -Z = toward middle finger tip,
+    // palm +X = toward thumb (left) or toward pinky (right).
+    // Rotating local palm by -90 deg around Z (left) / +90 deg around Z (right) produces exact
+    // mirror-symmetric OpenXR grip coordinates: +X = right, +Y = up (thumb side), -Z = forward (fingers).
     H.gGripOk = false;
     H.palmOk = (jl[XR_HAND_JOINT_PALM_EXT].locationFlags & (XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT))
                == (XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT);
     if (H.palmOk) H.palmPose = jl[XR_HAND_JOINT_PALM_EXT].pose;
     if ((jl[XR_HAND_JOINT_PALM_EXT].locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
-        float R[9]; quatToMat(jl[XR_HAND_JOINT_PALM_EXT].pose.orientation, R);
-        // +Y de la palma sale por el dorso: izquierda → afuera de la palma (−Y); derecha → desde el dorso (+Y)
-        const float sg = side == 0 ? -1.f : 1.f;
-        float X[3] = {sg * R[3], sg * R[4], sg * R[5]};
-        const float out = -sg;   // (para correr el origen hacia el lado de la palma)
-        const float *im = P(XR_HAND_JOINT_INDEX_METACARPAL_EXT), *lm = P(XR_HAND_JOINT_LITTLE_METACARPAL_EXT);
-        float t[3] = {im[0] - lm[0], im[1] - lm[1], im[2] - lm[2]};   // del meñique hacia el índice/pulgar
-        float tx = t[0] * X[0] + t[1] * X[1] + t[2] * X[2];
-        for (int k = 0; k < 3; k++) t[k] -= X[k] * tx;
-        float tl = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-        if (tl > 1e-4f) {
-            float Z[3] = {-t[0] / tl, -t[1] / tl, -t[2] / tl};
-            float Y[3] = {Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]};
-            // matriz (columnas X, Y, Z) → cuaternión
-            float m00 = X[0], m11 = Y[1], m22 = Z[2], tr = m00 + m11 + m22;
-            XrQuaternionf q;
-            if (tr > 0) { float s = sqrtf(tr + 1.f) * 2; q.w = 0.25f * s; q.x = (Y[2] - Z[1]) / s; q.y = (Z[0] - X[2]) / s; q.z = (X[1] - Y[0]) / s; }
-            else if (m00 > m11 && m00 > m22) { float s = sqrtf(1.f + m00 - m11 - m22) * 2; q.w = (Y[2] - Z[1]) / s; q.x = 0.25f * s; q.y = (Y[0] + X[1]) / s; q.z = (Z[0] + X[2]) / s; }
-            else if (m11 > m22) { float s = sqrtf(1.f + m11 - m00 - m22) * 2; q.w = (Z[0] - X[2]) / s; q.x = (Y[0] + X[1]) / s; q.y = 0.25f * s; q.z = (Z[1] + Y[2]) / s; }
-            else { float s = sqrtf(1.f + m22 - m00 - m11) * 2; q.w = (X[1] - Y[0]) / s; q.x = (Z[0] + X[2]) / s; q.y = (Z[1] + Y[2]) / s; q.z = 0.25f * s; }
-            float ql = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        const float s45 = 0.70710678f;
+        const XrQuaternionf qRotZ{0.f, 0.f, side == 0 ? -s45 : s45, s45};
+        XrQuaternionf q = qmulq(jl[XR_HAND_JOINT_PALM_EXT].pose.orientation, qRotZ);
+        float ql = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        if (ql > 1e-4f) {
             q.x /= ql; q.y /= ql; q.z /= ql; q.w /= ql;
-            // Con la mano abierta, «meñique → índice» apunta más arriba que el tubo de un puño cerrado sobre un control:
-            // inclinar 45° hacia adelante/abajo (giro sobre el X propio) para que el láser y las manos del juego coincidan
-            q = adjustPose(q, -45.f, 90.f, side);   // de fábrica: 45° hacia adelante y la palma como la de un control
-            // Lo «0» de las manos sin calibrar: 85° hacia adelante y el giro de cada mano
-            q = adjustPose(q, -85.f, side == 0 ? -130.f : 80.f, side);
+            float R[9]; quatToMat(jl[XR_HAND_JOINT_PALM_EXT].pose.orientation, R);
             H.gGripPose.orientation = q;
-            H.gGripPose.position = {palm[0] - R[3] * 0.035f, palm[1] - R[4] * 0.035f, palm[2] - R[5] * 0.035f};   // delante de la palma
-            (void)out;
+            H.gGripPose.position = {palm[0] - R[3] * 0.02f, palm[1] - R[4] * 0.02f, palm[2] - R[5] * 0.02f};
             H.gGripOk = true;
         }
     }
@@ -3309,98 +3307,130 @@ static bool locateJoints(RealHands::Hand &H, XrSpace space, XrTime t, XrHandJoin
     return XR_SUCCEEDED(g_rh.locate(H.tracker, &li, &locs)) && locs.isActive;
 }
 
-/// Una vez por cuadro: lee las manos (articulaciones, rayo y pellizco) y los controles, y prepara lo que se ve.
-/// show = false: esconde todo (por ejemplo, durante un juego). cam: dibujar con la cámara (tc: cuándo se tomó su imagen)
-static void realHandsUpdate(App &app, XrTime t, bool show, bool cam, XrTime tc) {
-    const bool meta = show && !cam && g_rh.ok && app.ptRunning;   // respaldo: passthrough proyectado de Meta
-    // O las manos o los controles: si hay algún control en uso, las manos no se siguen ni se ven
-    g_ctlInUse = false;
-    for (int s = 0; s < 2; s++) {
-        XrSpaceLocation g{XR_TYPE_SPACE_LOCATION};
-        const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-        if (XR_SUCCEEDED(xrLocateSpace(app.gripSpace[s], app.space, t, &g)) && (g.locationFlags & need) == need) g_ctlInUse = true;
-    }
+/// Lightweight per-frame hand tracking & per-hand controller arbitration (runs BEFORE sendPose for zero extra latency)
+static void realHandsTrack(App &app, XrTime t) {
+    const XrSpaceLocationFlags needValid = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    const XrSpaceLocationFlags needTracked = needValid | XR_SPACE_LOCATION_POSITION_TRACKED_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
     for (int s = 0; s < 2; s++) {
         RealHands::Hand &H = g_rh.h[s];
-        H.active = false; H.aimValid = false; H.camDraw = false; H.ctlCamDraw = false; H.edgeOk = false; H.armDraw = false; H.tipOk = false;
-        if (g_ctlInUse) hideHand(H, app.space, t);
-        if (g_handsOff && !g_ctlInUse) hideHand(H, app.space, t);
-        if (H.tracker && g_rh.locate && !g_ctlInUse && !g_handsOff) {
-            XrHandJointLocationEXT jl[XR_HAND_JOINT_COUNT_EXT];
-            XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
-            if (locateJoints(H, app.space, t, jl, &aim)) {
-                H.active = true;
-                if (jl[XR_HAND_JOINT_INDEX_TIP_EXT].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) {
-                    const XrVector3f &tp = jl[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position;
-                    H.tip[0] = tp.x; H.tip[1] = tp.y; H.tip[2] = tp.z; H.tipOk = true;
-                }
-                if (g_rh.hasAim && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB) && !(aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB)) {
-                    H.aimValid = true; H.aim = aim.aimPose; H.pinch = aim.pinchStrengthIndex;
-                }
-                handGestures(H, s, jl, aim, app.headFwd);
-                // Borde de la palma del lado del meñique: entre la base del meñique y su nudillo, un poco hacia afuera
-                {
-                    const XrHandJointLocationEXT &ip = jl[XR_HAND_JOINT_INDEX_PROXIMAL_EXT], &lp = jl[XR_HAND_JOINT_LITTLE_PROXIMAL_EXT],
-                                                 &im = jl[XR_HAND_JOINT_INDEX_METACARPAL_EXT], &lm = jl[XR_HAND_JOINT_LITTLE_METACARPAL_EXT];
-                    const XrSpaceLocationFlags pv = XR_SPACE_LOCATION_POSITION_VALID_BIT;
-                    if ((ip.locationFlags & pv) && (lp.locationFlags & pv) && (im.locationFlags & pv) && (lm.locationFlags & pv)) {
-                        // hacia afuera: del índice al meñique (promedio de los nudillos y de la base)
-                        float d[3];
-                        for (int k = 0; k < 3; k++) d[k] = ((&lp.pose.position.x)[k] - (&ip.pose.position.x)[k]) + ((&lm.pose.position.x)[k] - (&im.pose.position.x)[k]);
-                        float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-                        if (l > 1e-3f) {
-                            for (int k = 0; k < 3; k++) {
-                                H.edgeDir[k] = d[k] / l;
-                                H.edge[k] = (&lm.pose.position.x)[k] * 0.5f + (&lp.pose.position.x)[k] * 0.5f + H.edgeDir[k] * 0.012f;
-                            }
-                            H.edgeOk = true;
-                            // normal de la palma: perpendicular al ancho de la mano y a los dedos
-                            const XrHandJointLocationEXT &wr = jl[XR_HAND_JOINT_WRIST_EXT], &mp = jl[XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT];
-                            float f[3] = {mp.pose.position.x - wr.pose.position.x, mp.pose.position.y - wr.pose.position.y, mp.pose.position.z - wr.pose.position.z};
-                            float n[3] = {H.edgeDir[1] * f[2] - H.edgeDir[2] * f[1], H.edgeDir[2] * f[0] - H.edgeDir[0] * f[2], H.edgeDir[0] * f[1] - H.edgeDir[1] * f[0]};
-                            float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-                            if (nl > 1e-6f) for (int k = 0; k < 3; k++) H.palmN[k] = n[k] / nl;
+        H.active = false; H.aimValid = false; H.gGripOk = false; H.palmOk = false;
+        H.edgeOk = false; H.tipOk = false; H.lastJlOk = false;
+
+        XrSpaceLocation g{XR_TYPE_SPACE_LOCATION};
+        bool gOk = XR_SUCCEEDED(xrLocateSpace(app.gripSpace[s], app.space, t, &g)) && (g.locationFlags & needValid) == needValid;
+        bool gTracked = gOk && (g.locationFlags & needTracked) == needTracked;
+
+        XrHandJointLocationEXT jl[XR_HAND_JOINT_COUNT_EXT];
+        XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
+        bool handTracked = H.tracker && g_rh.locate && !g_handsOff && locateJoints(H, app.space, t, jl, &aim);
+
+        // Per-hand controller vs bare-hand arbitration:
+        // - If bare hand is NOT tracked: controller wins whenever valid (even behind back).
+        // - If BOTH controller and bare hand are reported (e.g., Touch Pro sitting awake on a desk
+        //   or Simultaneous mode): controller wins ONLY if actively TRACKED and within 15 cm of the palm.
+        bool ctlWins = false;
+        if (gOk) {
+            if (!handTracked) {
+                ctlWins = true;
+            } else if (gTracked && (jl[XR_HAND_JOINT_PALM_EXT].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+                const XrVector3f &pp = jl[XR_HAND_JOINT_PALM_EXT].pose.position;
+                float dx = g.pose.position.x - pp.x, dy = g.pose.position.y - pp.y, dz = g.pose.position.z - pp.z;
+                if (dx * dx + dy * dy + dz * dz < 0.15f * 0.15f) ctlWins = true;
+            }
+        }
+        g_ctlInUse[s] = ctlWins;
+
+        if (handTracked && !ctlWins) {
+            H.active = true;
+            memcpy(H.lastJl, jl, sizeof(jl));
+            H.lastJlOk = true;
+            if (jl[XR_HAND_JOINT_INDEX_TIP_EXT].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) {
+                const XrVector3f &tp = jl[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position;
+                H.tip[0] = tp.x; H.tip[1] = tp.y; H.tip[2] = tp.z; H.tipOk = true;
+            }
+            if (g_rh.hasAim && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB) && !(aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB)) {
+                H.aimValid = true; H.aim = aim.aimPose; H.pinch = aim.pinchStrengthIndex;
+            }
+            handGestures(H, s, jl, aim, app.headFwd);
+            // Borde de la palma del lado del meñique: entre la base del meñique y su nudillo, un poco hacia afuera
+            {
+                const XrHandJointLocationEXT &ip = jl[XR_HAND_JOINT_INDEX_PROXIMAL_EXT], &lp = jl[XR_HAND_JOINT_LITTLE_PROXIMAL_EXT],
+                                             &im = jl[XR_HAND_JOINT_INDEX_METACARPAL_EXT], &lm = jl[XR_HAND_JOINT_LITTLE_METACARPAL_EXT];
+                const XrSpaceLocationFlags pv = XR_SPACE_LOCATION_POSITION_VALID_BIT;
+                if ((ip.locationFlags & pv) && (lp.locationFlags & pv) && (im.locationFlags & pv) && (lm.locationFlags & pv)) {
+                    float d[3];
+                    for (int k = 0; k < 3; k++) d[k] = ((&lp.pose.position.x)[k] - (&ip.pose.position.x)[k]) + ((&lm.pose.position.x)[k] - (&im.pose.position.x)[k]);
+                    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    if (l > 1e-3f) {
+                        for (int k = 0; k < 3; k++) {
+                            H.edgeDir[k] = d[k] / l;
+                            H.edge[k] = (&lm.pose.position.x)[k] * 0.5f + (&lp.pose.position.x)[k] * 0.5f + H.edgeDir[k] * 0.012f;
                         }
+                        H.edgeOk = true;
+                        const XrHandJointLocationEXT &wr = jl[XR_HAND_JOINT_WRIST_EXT], &mp = jl[XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT];
+                        float f[3] = {mp.pose.position.x - wr.pose.position.x, mp.pose.position.y - wr.pose.position.y, mp.pose.position.z - wr.pose.position.z};
+                        float n[3] = {H.edgeDir[1] * f[2] - H.edgeDir[2] * f[1], H.edgeDir[2] * f[0] - H.edgeDir[0] * f[2], H.edgeDir[0] * f[1] - H.edgeDir[1] * f[0]};
+                        float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                        if (nl > 1e-6f) for (int k = 0; k < 3; k++) H.palmN[k] = n[k] / nl;
                     }
                 }
-                const XrHandJointLocationEXT *use = jl;
-                if (show && cam && !H.basePos.empty()) {
-                    // con la cámara: la mano como estaba cuando se tomó la imagen (así la imagen calza con la forma)
-                    static XrHandJointLocationEXT jc[2][XR_HAND_JOINT_COUNT_EXT];
-                    if (tc && tc != t && locateJoints(H, app.space, tc, jc[s], nullptr)) use = jc[s];
-                    H.camV.resize(H.basePos.size() * 6);
-                    const float grow = -0.0005f + 0.003f * g_edgeSoft.load();
-                    if (skinHand(H, use, grow, nullptr, H.camV.data())) {   // (el tamaño de antes; el difuminado del borde es más fino)
-                        if (!H.vbo) {
-                            glGenBuffers(1, &H.vbo); glGenBuffers(1, &H.ibo);
-                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, H.ibo);
-                            glBufferData(GL_ELEMENT_ARRAY_BUFFER, H.idx.size() * 4, H.idx.data(), GL_STATIC_DRAW);
-                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-                        }
-                        glBindBuffer(GL_ARRAY_BUFFER, H.vbo);
-                        glBufferData(GL_ARRAY_BUFFER, H.camV.size() * 4, H.camV.data(), GL_STREAM_DRAW);
-                        glBindBuffer(GL_ARRAY_BUFFER, 0);
-                        H.camDraw = true;
-                        buildForearm(H, use);
+            }
+        }
+    }
+    static int prevMask = -1;
+    int mask = (g_rh.h[0].active ? 1 : 0) | (g_rh.h[0].gGripOk ? 2 : 0) | (g_rh.h[0].aimValid ? 4 : 0) | (g_ctlInUse[0] ? 8 : 0) |
+               ((g_rh.h[1].active ? 1 : 0) | (g_rh.h[1].gGripOk ? 2 : 0) | (g_rh.h[1].aimValid ? 4 : 0) | (g_ctlInUse[1] ? 8 : 0)) << 4;
+    if (mask != prevMask) {
+        prevMask = mask;
+        LOGI("Hands state: L(active=%d grip=%d aim=%d ctl=%d) R(active=%d grip=%d aim=%d ctl=%d)",
+             (int)g_rh.h[0].active, (int)g_rh.h[0].gGripOk, (int)g_rh.h[0].aimValid, (int)g_ctlInUse[0],
+             (int)g_rh.h[1].active, (int)g_rh.h[1].gGripOk, (int)g_rh.h[1].aimValid, (int)g_ctlInUse[1]);
+    }
+}
+
+/// Optional passthrough/camera mesh rendering for real hands & controllers (consumes joints tracked by realHandsTrack)
+static void realHandsUpdate(App &app, XrTime t, bool show, bool cam, XrTime tc) {
+    const bool meta = show && !cam && g_rh.ok && app.ptRunning;   // respaldo: passthrough proyectado de Meta
+    for (int s = 0; s < 2; s++) {
+        RealHands::Hand &H = g_rh.h[s];
+        H.camDraw = false; H.ctlCamDraw = false; H.armDraw = false;
+        if (g_ctlInUse[s] || g_handsOff || !H.active || !H.lastJlOk) {
+            hideHand(H, app.space, t);
+        } else {
+            const XrHandJointLocationEXT *use = H.lastJl;
+            if (show && cam && !H.basePos.empty()) {
+                static XrHandJointLocationEXT jc[2][XR_HAND_JOINT_COUNT_EXT];
+                if (tc && tc != t && locateJoints(H, app.space, tc, jc[s], nullptr)) use = jc[s];
+                H.camV.resize(H.basePos.size() * 6);
+                const float grow = -0.0005f + 0.003f * g_edgeSoft.load();
+                if (skinHand(H, use, grow, nullptr, H.camV.data())) {
+                    if (!H.vbo) {
+                        glGenBuffers(1, &H.vbo); glGenBuffers(1, &H.ibo);
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, H.ibo);
+                        glBufferData(GL_ELEMENT_ARRAY_BUFFER, H.idx.size() * 4, H.idx.data(), GL_STATIC_DRAW);
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
                     }
+                    glBindBuffer(GL_ARRAY_BUFFER, H.vbo);
+                    glBufferData(GL_ARRAY_BUFFER, H.camV.size() * 4, H.camV.data(), GL_STREAM_DRAW);
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    H.camDraw = true;
+                    buildForearm(H, use);
                 }
-                // Passthrough proyectado de Meta: solo, o (con la cámara) por debajo y un poco más chico, para que la mano
-                // se siga viendo donde la cámara no llega (por ejemplo, muy abajo en la vista)
-                if (meta && H.mesh && H.geo && g_rh.beginVB && g_rh.getVB && g_rh.endVB) {
-                    uint32_t vc = 0;
-                    XrVector3f *vb = nullptr;
-                    XrResult rb = g_rh.beginVB(H.mesh, &vc);
-                    if (XR_FAILED(rb)) g_rhErr = (int)rb;
-                    else {
-                        bool okSkin = XR_SUCCEEDED(g_rh.getVB(H.mesh, &vb)) && vb && vc == H.basePos.size() && skinHand(H, use, 0.0015f, vb, nullptr);
-                        g_rh.endVB(H.mesh);
-                        if (okSkin) {
-                            XrPosef id{}; id.orientation.w = 1;
-                            geoPose(H.geo, app.space, t, id, {1, 1, 1});   // los vértices ya están en la sala
-                            H.handShown = true;
-                        } else hideHand(H, app.space, t);
-                    }
-                } else hideHand(H, app.space, t);
+            }
+            if (meta && H.mesh && H.geo && g_rh.beginVB && g_rh.getVB && g_rh.endVB) {
+                uint32_t vc = 0;
+                XrVector3f *vb = nullptr;
+                XrResult rb = g_rh.beginVB(H.mesh, &vc);
+                if (XR_FAILED(rb)) g_rhErr = (int)rb;
+                else {
+                    bool okSkin = XR_SUCCEEDED(g_rh.getVB(H.mesh, &vb)) && vb && vc == H.basePos.size() && skinHand(H, use, 0.0015f, vb, nullptr);
+                    g_rh.endVB(H.mesh);
+                    if (okSkin) {
+                        XrPosef id{}; id.orientation.w = 1;
+                        geoPose(H.geo, app.space, t, id, {1, 1, 1});
+                        H.handShown = true;
+                    } else hideHand(H, app.space, t);
+                }
             } else hideHand(H, app.space, t);
         }
         // Control: su forma (1,5 mm más grande) en la pose de agarre; sin modelo, una forma redondeada
@@ -4070,7 +4100,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
     if (g_sock < 0) return;
 
     std::string s;
-    s.reserve(3000);
+    s.reserve(8192);
     char head[96];
     snprintf(head, sizeof head, "{\"type\":\"pose\",\"id\":%u,\"t\":%.1f,\"native\":1,\"views\":[", id, nowMs());
     s += head;
@@ -4104,46 +4134,59 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
         xrLocateSpace(app.gripSpace[h], app.space, t, &g);
         xrLocateSpace(app.aimSpace[h], app.space, t, &a);
         bool present = (g.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) && (g.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
-        if (!present) {
-            // Sin control: la mano hace de control con gestos (si está activado y la mano se ve)
-            const RealHands::Hand &H = g_rh.h[h];
-            if (g_handGestures && H.active && H.aimValid && !g_ctlInUse) {
-                const bool blk = g_gameMenu.load() || g_gameHidden.load();
-                add(1);
-                for (int k = 0; k < 2; k++) {   // agarre (desde la palma) y rayo (el de la mano), con el ajuste del usuario
-                    XrPosef p = (k == 0 && H.gGripOk) ? H.gGripPose : H.aim;
-                    // Calibrada con los controles: como si tuvieras el control agarrado. Si no, lo «0» (
-                    // 85° hacia adelante y el giro de cada mano; el agarre ya lo trae). Encima va el ajuste del usuario.
-                    if (!handCalApply(h, k, H, p) && !(k == 0 && H.gGripOk)) p.orientation = adjustPose(p.orientation, -85.f, h == 0 ? -130.f : 80.f, h);
+        const RealHands::Hand &H = g_rh.h[h];
+        if (!g_ctlInUse[h] && H.active && (H.gGripOk || H.aimValid)) {
+            const bool blk = g_gameMenu.load() || g_gameHidden.load();
+            add(1);
+            // Derive a smooth fallback aim pose from gGripPose whenever Meta drops AIM_VALID_BIT_FB
+            // or flags SYSTEM_GESTURE_BIT_FB (common on the right hand), so neither hand ever stalls.
+            XrPosef aimPose = H.aimValid ? H.aim : H.gGripPose;
+            if (!H.aimValid && H.gGripOk) {
+                float fwd[3]; const float nz[3] = {0.f, 0.f, -1.f};
+                rotate(H.gGripPose.orientation, nz, fwd);
+                aimPose.position = {H.gGripPose.position.x + fwd[0] * 0.03f,
+                                    H.gGripPose.position.y + fwd[1] * 0.03f,
+                                    H.gGripPose.position.z + fwd[2] * 0.03f};
+            }
+            for (int k = 0; k < 2; k++) {   // k=0 grip (symmetric palm basis), k=1 aim (XR_FB_hand_tracking_aim or fallback)
+                XrPosef p = (k == 0 && H.gGripOk) ? H.gGripPose : aimPose;
+                handCalApply(h, k, H, p);
+                if (g_gripPitch[h].load() != 0.f || g_gripRoll[h].load() != 0.f)
                     p.orientation = adjustPose(p.orientation, g_gripPitch[h].load(), g_gripRoll[h].load(), h);
-                    if (vg) vigiaXf(p);
-                    add(p.position.x); add(p.position.y); add(p.position.z);
-                    add(p.orientation.x); add(p.orientation.y); add(p.orientation.z); add(p.orientation.w);
-                }
-                // (el control que arman los gestos configurados para los juegos)
+                if (vg) vigiaXf(p);
+                add(p.position.x); add(p.position.y); add(p.position.z);
+                add(p.orientation.x); add(p.orientation.y); add(p.orientation.z); add(p.orientation.w);
+            }
+            if (g_handGestures) {
                 const RealHands::Hand::VCtl V = vctl(h);
                 add(blk ? 0.f : V.trig); add(blk ? 0.f : V.grip);
                 add(blk ? 0.f : V.sx); add(blk ? 0.f : V.sy);
                 add(!blk && V.click); add(!blk && V.a); add(!blk && V.b);
-                add(!blk && V.trig > 0.1f); add(!blk && V.joy);
+                add(!blk && (V.trig > 0.1f || H.gCurlIdx > 0.45f));
+                add(!blk && (V.joy || H.gThumbNear));
                 add(!blk && V.a); add(!blk && V.b);
                 add(h == 0 ? (float)V.menu : 0.f);
-                XrHandJointLocationEXT jl[XR_HAND_JOINT_COUNT_EXT];
-                const XrSpaceLocationFlags jv = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-                if (g_steamVR && H.tracker && locateJoints(g_rh.h[h], app.space, t, jl, nullptr) &&
-                    std::all_of(jl, jl + XR_HAND_JOINT_COUNT_EXT, [&](const XrHandJointLocationEXT &j) { return (j.locationFlags & jv) == jv; })) {
-                    hj += h ? ",\"hj1\":[" : ",\"hj0\":[";
-                    for (int j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) {
-                        XrPosef p = jl[j].pose;
-                        if (vg) vigiaXf(p);
-                        if (j) hj += ',';
-                        const float v7[7] = {p.position.x, p.position.y, p.position.z, p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
-                        for (int k = 0; k < 7; k++) { if (k) hj += ','; appendNum(hj, v7[k]); }
-                    }
-                    hj += ']';
-                }
-                continue;
+            } else {
+                // Pure XR_EXT_hand_tracking mode: no fake controller-button emulation
+                for (int k = 0; k < 12; k++) add(0.f);
             }
+            // Always stream all 26 XR_EXT_hand_tracking joints for OpenXR (OpenComposite / SteamVR)
+            const XrSpaceLocationFlags jv = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            if (H.lastJlOk &&
+                std::all_of(H.lastJl, H.lastJl + XR_HAND_JOINT_COUNT_EXT, [&](const XrHandJointLocationEXT &j) { return (j.locationFlags & jv) == jv; })) {
+                hj += h ? ",\"hj1\":[" : ",\"hj0\":[";
+                for (int j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) {
+                    XrPosef p = H.lastJl[j].pose;
+                    if (vg) vigiaXf(p);
+                    if (j) hj += ',';
+                    const float v7[7] = {p.position.x, p.position.y, p.position.z, p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+                    for (int k = 0; k < 7; k++) { if (k) hj += ','; appendNum(hj, v7[k]); }
+                }
+                hj += ']';
+            }
+            continue;
+        }
+        if (!present) {
             for (int k = 0; k < 27; k++) add(0);
             continue;
         }
@@ -7547,9 +7590,9 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
     for (int h = 1; h >= 0; h--) {   // la derecha tiene prioridad
         XrSpaceLocation a{XR_TYPE_SPACE_LOCATION};
         // Con el control: su rayo. Sin control (seguimiento de manos): el rayo de la mano, y pellizcar es hacer clic
-        bool ctl = XR_SUCCEEDED(xrLocateSpace(app.aimSpace[h], app.space, time, &a)) &&
+        bool ctl = g_ctlInUse[h] && XR_SUCCEEDED(xrLocateSpace(app.aimSpace[h], app.space, time, &a)) &&
                    (a.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) && (a.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
-        bool byHand = !ctl && !g_ctlInUse && g_rh.h[h].aimValid;
+        bool byHand = !ctl && !g_ctlInUse[h] && g_rh.h[h].aimValid;
         if (!ctl && !byHand) continue;
         if (byHand) a.pose = g_rh.h[h].aim;
         Ray &r = rays[nr++];
@@ -7941,14 +7984,14 @@ static bool teleportInput(App &app, XrTime time, const XrView &head) {
     if (g_loadingNow) { app.tpAim = false; return false; }   // en la pantalla de carga no te movés ni girás
     XrVector2f st = getVec2(app, app.aStick, 1);
     // Sin controles: el joystick virtual de la mano derecha (gestos de la sala)
-    if (g_handMove && !g_ctlInUse && g_rh.h[1].active && g_rh.h[1].v.joy) st = {g_rh.h[1].v.sx, g_rh.h[1].v.sy};
+    if (g_handMove && !g_ctlInUse[1] && g_rh.h[1].active && g_rh.h[1].v.joy) st = {g_rh.h[1].v.sx, g_rh.h[1].v.sy};
     if (g_env == 3) st = {0, 0};   // passthrough: no te movés (ni girás ni te teletransportás): es tu cuarto real
     if (g_env == 1) st.y = 0;      // espacio: flotás (girar sí; ir a otro lado no: no hay piso)
     // Sin controles, con la mano derecha en «pistola» (índice estirado, los otros tres dedos cerrados):
     //  · apuntando hacia adelante sale el arco; bajá el pulgar («disparo») para ir ahí
     //  · apuntando a un costado (más de 40°), el pulgar gira la sala hacia ese lado
     const RealHands::Hand &RH = g_rh.h[1];
-    const bool handPoint = g_handMove && g_env != 3 && !g_ctlInUse && RH.active && RH.gPoint && app.hp[1].down < 0 && app.hp[1].grab < 0;   // (aunque el láser esté sobre una pantalla)
+    const bool handPoint = g_handMove && g_env != 3 && !g_ctlInUse[1] && RH.active && RH.gPoint && app.hp[1].down < 0 && app.hp[1].grab < 0;   // (aunque el láser esté sobre una pantalla)
     static bool shotPrev = false;
     const bool shot = handPoint && RH.gShot && !shotPrev;
     shotPrev = handPoint && RH.gShot;
@@ -7996,7 +8039,7 @@ static bool teleportInput(App &app, XrTime time, const XrView &head) {
     // Caminar con el joystick izquierdo (o el puño izquierdo con el pulgar encima), hacia donde mirás
     if (g_moveMode >= 1 && dt > 0 && g_env != 3) {
         XrVector2f mv = getVec2(app, app.aStick, 0);
-        if (g_handMove && !g_ctlInUse && g_rh.h[0].active && g_rh.h[0].v.joy) mv = {g_rh.h[0].v.sx, g_rh.h[0].v.sy};   // (joystick virtual de la mano)
+        if (g_handMove && !g_ctlInUse[0] && g_rh.h[0].active && g_rh.h[0].v.joy) mv = {g_rh.h[0].v.sx, g_rh.h[0].v.sy};   // (joystick virtual de la mano)
         float ml = sqrtf(mv.x * mv.x + mv.y * mv.y);
         if (ml > 0.2f && app.hp[0].down < 0 && app.hp[0].grab < 0) {   // (también con el láser sobre una pantalla)
             float m[9]; quatToMat(head.pose.orientation, m);
@@ -8831,7 +8874,13 @@ static void renderFrame(App &app) {
     uint32_t vc = 0;
     xrLocateViews(app.session, &vli, &vs, 2, &vc, views);
     bool valid = (vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
-    if (valid) { app.lastEyeY = (views[0].pose.position.y + views[1].pose.position.y) * 0.5f; app.haveEye = true; }
+    if (valid) {
+        app.lastEyeY = (views[0].pose.position.y + views[1].pose.position.y) * 0.5f;
+        app.haveEye = true;
+        float hm[9]; quatToMat(views[0].pose.orientation, hm);
+        app.headFwd[0] = -hm[6]; app.headFwd[1] = -hm[7]; app.headFwd[2] = -hm[8];
+    }
+    realHandsTrack(app, fs.predictedDisplayTime);
     if (g_vigia) {   // Modo Centinela: el juego recibe la cabeza virtual (el visor está apoyado)
         XrView fv[2];
         g_vg.headTracked = (vs.viewStateFlags & XR_VIEW_STATE_POSITION_TRACKED_BIT) != 0;
@@ -8859,7 +8908,7 @@ static void renderFrame(App &app) {
         static bool armed = true;
         // (con las manos: el gesto que tenga «Menú» en el perfil de la sala o del juego)
         bool mb = getBool(app, app.aMenu, 0) ||
-                  ((!showVideo || g_handGestures) && !g_ctlInUse && (vctl(0).menu || vctl(1).menu));
+                  ((!showVideo || g_handGestures) && ((!g_ctlInUse[0] && vctl(0).menu) || (!g_ctlInUse[1] && vctl(1).menu)));
         if (mb) {
             if (since == 0) since = nowMs();
             else if (armed && nowMs() - since > 550) {

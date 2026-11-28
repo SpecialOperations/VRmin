@@ -164,7 +164,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         setHud(prefs().getBoolean("hud", false));
         askFaceTracking();
         nativeSetGameHands(prefs().getBoolean("gameHands", false));
-        nativeSetHandGestures(prefs().getBoolean("handGestures", true));
+        nativeSetHandGestures(prefs().getBoolean("handGestures", false));
         applyHandAngles();
         nativeSetHeight(MenuUi.effectiveHeight(prefs()));
         nativeSetVigiaHeight(MenuUi.vigiaHeight(prefs()));
