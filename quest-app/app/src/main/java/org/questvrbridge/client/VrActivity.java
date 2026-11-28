@@ -195,6 +195,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         prefs().edit().putInt("frameGen", mode).apply();
                         nativeSetFrameGen(mode);
                     }
+                    AppUpdater.handleState(VrActivity.this, o);
                 }
                 // Modo Centinela cerrado desde la Mac (Esc o «Salir»)
                 if (o != null && o.has("vigia")) {
@@ -218,7 +219,10 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                     else if (!t && kbAutoOpened) closeKeyboard();
                 }
             }
-            @Override public void onConnection(boolean connected, String name) { lastPanelOpen = SystemClock.uptimeMillis(); }
+            @Override public void onConnection(boolean connected, String name) {
+                lastPanelOpen = SystemClock.uptimeMillis();
+                if (connected) Link.I.send(AppUpdater.helloJson(VrActivity.this, "vr"));
+            }
         });
         try { nativeSetVersion(getPackageManager().getPackageInfo(getPackageName(), 0).versionName); } catch (Exception ignored) { }
         crashReport();

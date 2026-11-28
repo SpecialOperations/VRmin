@@ -718,6 +718,7 @@ final class MenuUi implements Link.Listener {
             prefs().edit().putInt("frameGen", mode).apply();
             host.setFrameGen(mode);
         }
+        AppUpdater.handleState(ctx, o);
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
         boolean gameOn = o.optBoolean("game");
         if (vrButton != null) vrButton.setVisibility(gameOn ? View.VISIBLE : View.GONE);
@@ -1325,10 +1326,11 @@ final class MenuUi implements Link.Listener {
     }
 
     // Opciones (lo que se guarda y cómo se muestra — sincronizadas 1:1 con Obelisk FX)
-    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
+    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200, 300, 400, 500};
     private static final String[] EYE_NAMES = {"1024\nNormal", "1280\nAlta", "1440\nEquilibrada", "1536\nMuy alta", "1832\nNativa Quest Pro", "2048\nPara Macs Pro o Max",
             "2304\nPara Macs Max o Ultra · con HEVC", "2560\nPara Macs Ultra · con HEVC"};
-    private static final String[] MBPS_NAMES = {"40 Mbps\nBaja", "70 Mbps\nMedia", "100 Mbps\nAlta", "150 Mbps\nMuy alta", "200 Mbps\nMáxima · mejor por cable"};
+    private static final String[] MBPS_NAMES = {"40 Mbps\nBaja", "70 Mbps\nMedia", "100 Mbps\nAlta", "150 Mbps\nMuy alta", "200 Mbps\nMáxima HEVC",
+            "300 Mbps\nH.264 · Wi-Fi 6E o cable", "400 Mbps\nH.264 · mejor por cable", "500 Mbps\nH.264 máxima · por cable"};
     private static final String[] CODECS = {"hevc", "h264"};
     private static final String[] AUDIOS = {"quest", "mac", "both"};
     private static final int[] D_MAXW = {1280, 1920, 2560}, D_FPS = {30, 60}, D_MBPS = {10, 20, 30, 40};

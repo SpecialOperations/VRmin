@@ -245,7 +245,7 @@ final class Link {
                     OutputStream o = s.getOutputStream(); o.write(bb.array()); o.flush();
                 }
                 sock = s;
-                send("{\"type\":\"hello\",\"mode\":\"2d\"}");
+                send(AppUpdater.helloJson(app, "2d"));
                 for (Integer id : windows.keySet()) send("{\"type\":\"win\",\"id\":" + id + ",\"on\":true}");
                 DataInputStream in = new DataInputStream(s.getInputStream());
                 byte[] buf = new byte[1 << 20];

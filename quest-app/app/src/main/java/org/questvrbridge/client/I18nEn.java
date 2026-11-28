@@ -53,6 +53,10 @@ final class I18nEn {
         m.put("2304\nPara Macs Max o Ultra · con HEVC", "2304\nFor Max or Ultra Macs · with HEVC");
         m.put("2560\nPara Macs Ultra · con HEVC y foveated encoding", "2560\nFor Ultra Macs · with HEVC and foveated encoding");
         m.put("200 Mbps\nMáxima · mejor por cable", "200 Mbps\nMaximum · best over cable");
+        m.put("200 Mbps\nMáxima HEVC", "200 Mbps\nMax HEVC");
+        m.put("300 Mbps\nH.264 · Wi-Fi 6E o cable", "300 Mbps\nH.264 · Wi-Fi 6E or cable");
+        m.put("400 Mbps\nH.264 · mejor por cable", "400 Mbps\nH.264 · best over cable");
+        m.put("500 Mbps\nH.264 máxima · por cable", "500 Mbps\nH.264 max · over cable");
         m.put("Sonido y video", "Sound and video");
         m.put("Códec de video", "Video codec");
         m.put("HEVC da mejor imagen con los mismos Mbps. H.264 queda por ahora, por si HEVC anda mal.", "HEVC gives a better image at the same Mbps. H.264 stays for now, in case HEVC misbehaves.");
