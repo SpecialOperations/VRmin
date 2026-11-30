@@ -159,6 +159,7 @@ static std::string g_usbHintIp;                 // dirección USB pasada desde M
 static std::atomic<bool> g_cableOnly{false};    // ajuste: solo por cable
 static std::atomic<bool> g_preferUsb{false};    // MainActivity ya estaba en USB-C: esperar UsbLink antes de Wi-Fi
 static std::atomic<bool> g_tongueCal{false};    // calibración de lengua activa en Obelisk FX (no auto-salir a 2D)
+static std::atomic<int> g_openWinCount{0};      // ventanas/escritorios de Mac abiertos dentro de VR
 
 static const char *jsonValStart(const char *js, const char *key) {
     std::string pat = std::string("\"") + key + "\"";
@@ -934,6 +935,10 @@ Java_org_questvrbridge_client_VrActivity_nativeSetUsbHintIp(JNIEnv *env, jclass,
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetTongueCal(JNIEnv *, jclass, jboolean on) {
     g_tongueCal = on;
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetOpenWindows(JNIEnv *, jclass, jint count) {
+    g_openWinCount = count;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetUsbNet(JNIEnv *env, jclass, jlong handle, jstring ifn) {
@@ -1826,7 +1831,7 @@ static void networkLoop() {
                     }
                     else if (t.find("\"lobby2d\"") != std::string::npos) {
                         parseLL(t.c_str());
-                        g_gameActive = t.find("\"game\":true") != std::string::npos;
+                        g_gameActive = jsonBool(t.c_str(), "game");
                         if (!g_gameActive) g_gameHidden = false;   // (el próximo juego se ve)
                         javaPacket(buf.data(), n);
                     }
@@ -9006,8 +9011,9 @@ static void renderFrame(App &app) {
     latchFrame(app);
 
     bool live = app.haveFrame && nowMs() - app.lastFrameMs < 1500;
-    // Con un juego abierto se ve el video de la Mac; si no, el living (dibujado acá)
-    bool showVideo = live && g_gameActive && !g_gameHidden;
+    // Con un juego abierto se ve el video de la Mac; en Pure VR Mode la Mac solo manda video cuando hay un juego activo,
+    // así que si llegan cuadros en vivo (live) se muestran de inmediato sin esperar el próximo paquete lobby2d.
+    bool showVideo = live && !g_gameHidden && (g_gameActive || g_panelState != 1);
     // Entrar o salir de un juego: la parte Java pausa lo que no se ve (ventanas de la sala, menú) y lo reanuda al volver
     if (showVideo != g_inGameNow) {
         g_inGameNow = showVideo;
@@ -9740,7 +9746,7 @@ void android_main(android_app *a) {
         }
         int ps = g_panelState;
         if (ps == 2) gameSeen = true;
-        if (ps == 1 && gameSeen && g_sock >= 0 && !g_tongueCal.load()) {
+        if (ps == 1 && gameSeen && g_sock >= 0 && !g_tongueCal.load() && g_openWinCount.load() == 0) {
             if (lobbySince == 0) lobbySince = nowMs();
             else if (nowMs() - lobbySince > 2500) { back2D = true; sendLog("VR game closed → returning to Panel Mode"); break; }
         } else lobbySince = 0;

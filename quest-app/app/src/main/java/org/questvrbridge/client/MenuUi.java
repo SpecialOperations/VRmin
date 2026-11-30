@@ -733,7 +733,8 @@ final class MenuUi implements Link.Listener {
         if (tongueCal && !gameOn && !host.inVR() && !compact) {
             if (!autoCalVr) { autoCalVr = true; host.enterTongueCal(); }
         } else if (!tongueCal) autoCalVr = false;
-        setFooter(!st.isEmpty() ? st : gameOn ? I18n.t("Hay un juego abierto: tocá «Entrar en VR»") : I18n.t("Conectado"), true);
+        String transport = Link.I.isConnectedUsb() ? "USB-C · " : "Wi-Fi · ";
+        setFooter(!st.isEmpty() ? st : gameOn ? I18n.t("Hay un juego abierto: tocá «Entrar en VR»") : transport + I18n.t("Conectado"), true);
         showDesk(o.optBoolean("desk") && o.optString("deskErr").isEmpty());
         render();
     }

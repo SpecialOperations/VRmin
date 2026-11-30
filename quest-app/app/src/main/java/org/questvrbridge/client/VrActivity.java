@@ -93,6 +93,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeSetPreferUsb(boolean on);
     static native void nativeSetUsbHintIp(String ip);
     static native void nativeSetTongueCal(boolean on);
+    static native void nativeSetOpenWindows(int count);
     static native void nativeSetGestureMap(int profile, int hand, int[] map);
     /// Modo Centinela: el visor apoyado en el escritorio te mira y sigue los controles; el juego se ve en la Mac
     static volatile boolean vigiaOn = false;
@@ -277,7 +278,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             }
             @Override public void onConnection(boolean connected, String name) {
                 lastPanelOpen = SystemClock.uptimeMillis();
-                if (connected) Link.I.send(AppUpdater.helloJson(VrActivity.this, "vr"));
+                if (connected) Link.I.send(AppUpdater.helloJson(VrActivity.this, "vr2"));
             }
         });
         try { nativeSetVersion(getPackageManager().getPackageInfo(getPackageName(), 0).versionName); } catch (Exception ignored) { }
@@ -922,6 +923,13 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         show(p, p.win.view());
         p.win.start();
         createToolbar(id, p);
+        syncOpenWindowCount();
+    }
+
+    private void syncOpenWindowCount() {
+        int n = 0;
+        for (Panel q : panels.values()) if (q.win != null) n++;
+        nativeSetOpenWindows(n);
     }
 
     // ------------------------------------------------------------------ indicador de rendimiento
@@ -1512,5 +1520,6 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (p.win != null) p.win.destroyed();
         release(p);
         nativeDestroyPanel(id);
+        syncOpenWindowCount();
     }
 }

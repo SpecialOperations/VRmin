@@ -53,7 +53,10 @@ final class Link {
     private WifiManager.MulticastLock mlock;
     private volatile JSONObject lastState;
     private volatile boolean connected = false;
+    private volatile boolean connectedUsb = false;
     private volatile String macName = "";
+
+    boolean isConnectedUsb() { return connected && connectedUsb; }
 
     /** Para leer y guardar el emparejado (la sala VR, que no usa acquire). */
     void setContext(Context c) { if (app == null) app = c.getApplicationContext(); }
@@ -77,7 +80,30 @@ final class Link {
         if (wm != null && mlock == null) { mlock = wm.createMulticastLock("questvrbridge-2d"); mlock.setReferenceCounted(false); }
         if (mlock != null) mlock.acquire();
         running = true;
-        UsbLink.I.start(app, null);   // cable USB-C (si el sistema lo permite y el usuario acepta)
+        UsbLink.I.start(app, (h, ifn) -> {
+            if (h != 0 && ifn != null && !ifn.isEmpty() && connected && !connectedUsb && bridge == null) {
+                // Cable USB-C conectado mientras estamos en Wi-Fi (modo 2D): cambiar automáticamente al cable si la Mac contesta
+                new Thread(() -> {
+                    Mac t = target;
+                    if (t == null) return;
+                    for (String[] r : UsbLink.I.probe(400)) {
+                        try {
+                            JSONObject o = new JSONObject(r[0]);
+                            if (!o.has("qvb") || o.optBoolean("idle")) continue;
+                            if (t.name.equals(o.optString("name", ""))) {
+                                Mac um = new Mac(t.name, r[1], o.optInt("port", 9100));
+                                um.seen = System.currentTimeMillis();
+                                um.usb = true;
+                                macs.put(um.name, um);
+                                Socket s = sock;
+                                if (s != null && !connectedUsb) try { s.close(); } catch (Exception ignored) { }
+                                break;
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                }, "qvb-usb-upgrade").start();
+            }
+        });
         final int g = ++gen;
         new Thread(() -> loop(g), "qvb-red").start();
     }
@@ -263,6 +289,7 @@ final class Link {
                     OutputStream o = s.getOutputStream(); o.write(bb.array()); o.flush();
                 }
                 sock = s;
+                connectedUsb = t.usb;
                 send(AppUpdater.helloJson(app, "2d"));
                 for (Integer id : windows.keySet()) send("{\"type\":\"win\",\"id\":" + id + ",\"on\":true}");
                 DataInputStream in = new DataInputStream(s.getInputStream());
@@ -281,6 +308,7 @@ final class Link {
             if (g != gen) return;
             stopAudio();
             sock = null;
+            connectedUsb = false;
             desk.reset();
             for (StreamDecoder d : windows.values()) d.reset();
             setConnected(false, "");
