@@ -1831,7 +1831,9 @@ static void networkLoop() {
                     }
                     else if (t.find("\"lobby2d\"") != std::string::npos) {
                         parseLL(t.c_str());
-                        g_gameActive = jsonBool(t.c_str(), "game");
+                        // Note: "adv":{"game":{...}} appears alphabetically before top-level "game":true,
+                        // so match the boolean value explicitly instead of the first "game" key.
+                        g_gameActive = (t.find("\"game\":true") != std::string::npos || t.find("\"game\": true") != std::string::npos);
                         if (!g_gameActive) g_gameHidden = false;   // (el próximo juego se ve)
                         javaPacket(buf.data(), n);
                     }
