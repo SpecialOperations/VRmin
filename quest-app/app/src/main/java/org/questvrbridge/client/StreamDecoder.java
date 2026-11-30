@@ -17,14 +17,23 @@ final class StreamDecoder {
     private Surface surface;
     private Host host;
     private volatile boolean needKey = true;
+    private boolean useSoftware = false;
     private long pts = 0, lastAsk = 0;
 
-    void attach(Surface s, Host h) { synchronized (lock) { close(); surface = s; host = h; } }
-    void detach() { synchronized (lock) { close(); surface = null; host = null; } }
+    void attach(Surface s, Host h) {
+        synchronized (lock) {
+            close();
+            useSoftware = false;
+            surface = s;
+            host = h;
+            askKey();
+        }
+    }
+    void detach() { synchronized (lock) { close(); useSoftware = false; surface = null; host = null; } }
     void reset() { synchronized (lock) { close(); } }
 
     private void close() {
-        if (codec != null) { try { codec.stop(); } catch (Exception ignored) { } codec.release(); codec = null; }
+        if (codec != null) { try { codec.stop(); } catch (Exception ignored) { } try { codec.release(); } catch (Exception ignored) { } codec = null; }
         cw = ch = 0;
         needKey = true;
     }
@@ -37,31 +46,52 @@ final class StreamDecoder {
         host.requestKey();
     }
 
+    private boolean openCodec(int w, int h, boolean sw) {
+        MediaCodec c = null;
+        try {
+            MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
+            if (!sw) {
+                f.setInteger("low-latency", 1);
+                f.setInteger("vendor.qti-ext-dec-low-latency.enable", 1);
+                // Desktop/window stream is at most 60 fps and lower priority than the realtime VR game decoder
+                f.setInteger(MediaFormat.KEY_OPERATING_RATE, 60);
+                f.setInteger(MediaFormat.KEY_PRIORITY, 1);
+                c = MediaCodec.createDecoderByType("video/avc");
+            } else {
+                c = MediaCodec.createByCodecName("c2.android.avc.decoder");
+            }
+            c.configure(f, surface, null, 0);
+            c.start();
+            codec = c;
+            cw = w; ch = h;
+            if (host != null) host.onSize(w, h);
+            final MediaCodec started = c;
+            final boolean isSw = sw;
+            new Thread(() -> drain(started, isSw), "qvb-video").start();
+            return true;
+        } catch (Exception e) {
+            Log.e("QVB2D", "Decodificador (" + (sw ? "sw" : "hw") + "): " + e);
+            if (c != null) { try { c.release(); } catch (Exception ignored) { } }
+            codec = null;
+            return false;
+        }
+    }
+
     void feed(byte[] p, int off, int len, boolean key, int w, int h) {
         if (w < 64 || h < 64) return;
         synchronized (lock) {
             if (surface == null) return;
             if (codec == null || w != cw || h != ch) {
                 close();
-                try {
-                    MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
-                    f.setInteger("low-latency", 1);
-                    f.setInteger("vendor.qti-ext-dec-low-latency.enable", 1);
-                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, 120);
-                    f.setInteger(MediaFormat.KEY_PRIORITY, 0);
-                    codec = MediaCodec.createDecoderByType("video/avc");
-                    codec.configure(f, surface, null, 0);
-                    codec.start();
-                    cw = w; ch = h;
-                    if (host != null) host.onSize(w, h);
-                    final MediaCodec c = codec;
-                    new Thread(() -> drain(c), "qvb-video").start();
-                } catch (Exception e) {
-                    Log.e("QVB2D", "Decodificador: " + e);
-                    codec = null;
-                    return;
+                if (!openCodec(w, h, useSoftware)) {
+                    if (!useSoftware) {
+                        useSoftware = true;
+                        if (!openCodec(w, h, true)) return;
+                    } else {
+                        return;
+                    }
                 }
-                askKey();
+                if (!key) askKey();
             }
             if (needKey && !key) return;
             try {
@@ -74,12 +104,15 @@ final class StreamDecoder {
                 codec.queueInputBuffer(idx, 0, len, ++pts * 16666, 0);
                 if (key) needKey = false;
             } catch (Exception e) {
+                Log.w("QVB2D", "Decodificador feed (" + (useSoftware ? "sw" : "hw") + "): " + e);
+                close();
+                if (!useSoftware) useSoftware = true;
                 askKey();
             }
         }
     }
 
-    private void drain(MediaCodec c) {
+    private void drain(MediaCodec c, boolean sw) {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         while (true) {
             synchronized (lock) { if (codec != c) return; }
@@ -87,6 +120,14 @@ final class StreamDecoder {
                 int idx = c.dequeueOutputBuffer(info, 10000);
                 if (idx >= 0) c.releaseOutputBuffer(idx, true);
             } catch (Exception e) {
+                synchronized (lock) {
+                    if (codec == c) {
+                        Log.w("QVB2D", "Decodificador drain (" + (sw ? "sw" : "hw") + "): " + e);
+                        close();
+                        if (!sw) useSoftware = true;
+                        askKey();
+                    }
+                }
                 return;
             }
         }

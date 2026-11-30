@@ -562,7 +562,11 @@ static void decoderCreate(int w, int h, bool hevc) {
     AMediaFormat_setInt32(f, "vendor.qti-ext-dec-low-latency.enable", 1);
     AMediaFormat_setInt32(f, "vendor.qti-ext-dec-picture-order.enable", 1);
     AMediaFormat_setInt32(f, "priority", 0);
-    AMediaFormat_setInt32(f, "operating-rate", 1000);
+    // Cap operating-rate at 120 Hz (Quest max refresh) instead of 1000 Hz:
+    // Qualcomm msm_vidc accounts MBPS as macroblocks * operating-rate against the
+    // 7.83M MB/s Venus limit; 1000 Hz claimed 25.3M MB/s for one VR stream and caused
+    // any concurrent desktop/window hardware decoder to fail with HW_OVERLOAD (black screen).
+    AMediaFormat_setInt32(f, "operating-rate", 120);
     media_status_t st = AMediaCodec_configure(g_codec, f, win, nullptr, 0);
     AMediaFormat_delete(f);
     if (st != AMEDIA_OK || AMediaCodec_start(g_codec) != AMEDIA_OK) {
