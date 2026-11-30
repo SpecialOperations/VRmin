@@ -95,6 +95,8 @@ final class MenuUi implements Link.Listener {
         default void setEnvironment(int e) { }
         /** Modo Panel: abrir VRmin en el visor directo en el Modo Centinela. */
         default void enterSentinel() { enterVR(); }
+        /** Modo Panel: abrir VR inmersivo con escritorio flotante para calibración de lengua (mantiene XR_FB_face_tracking2 activo). */
+        default void enterTongueCal() { enterVR(); }
         /** Apagar del todo el seguimiento de manos (solo controles). */
         default void setHandTracking(boolean on) { }
     }
@@ -698,6 +700,7 @@ final class MenuUi implements Link.Listener {
 
     private int lastRemoteHudRev = -1;
     private int lastRemoteFrameGenRev = -1;
+    private boolean autoCalVr = false;
 
     @Override
     public void onState(JSONObject o) {
@@ -721,10 +724,15 @@ final class MenuUi implements Link.Listener {
         AppUpdater.handleState(ctx, o);
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
         boolean gameOn = o.optBoolean("game");
+        boolean tongueCal = o.optBoolean("tongueCal", false);
         if (vrButton != null) vrButton.setVisibility(gameOn ? View.VISIBLE : View.GONE);
         if (gameOn && !host.inVR() && !compact) {
             if (!autoVr) { autoVr = true; host.enterVR(); }
         } else if (!gameOn) autoVr = false;
+        // Asistente de calibración de lengua en Obelisk FX: entra a VR en passthrough con escritorio flotante para activar XR_FB_face_tracking2 y las cámaras IR
+        if (tongueCal && !gameOn && !host.inVR() && !compact) {
+            if (!autoCalVr) { autoCalVr = true; host.enterTongueCal(); }
+        } else if (!tongueCal) autoCalVr = false;
         setFooter(!st.isEmpty() ? st : gameOn ? I18n.t("Hay un juego abierto: tocá «Entrar en VR»") : I18n.t("Conectado"), true);
         showDesk(o.optBoolean("desk") && o.optString("deskErr").isEmpty());
         render();

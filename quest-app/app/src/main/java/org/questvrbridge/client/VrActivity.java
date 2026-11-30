@@ -90,14 +90,29 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeVigiaCalibrate();
     static native void nativeSetVigiaHeight(float m);
     static native void nativeSetCableOnly(boolean on);
+    static native void nativeSetPreferUsb(boolean on);
+    static native void nativeSetUsbHintIp(String ip);
+    static native void nativeSetTongueCal(boolean on);
     static native void nativeSetGestureMap(int profile, int hand, int[] map);
     /// Modo Centinela: el visor apoyado en el escritorio te mira y sigue los controles; el juego se ve en la Mac
     static volatile boolean vigiaOn = false;
     static volatile long vigiaSince = 0;
     static volatile boolean macVigia = false;
+    private boolean tongueCalActive = false;
+    private boolean sawTongueCalTrue = false;
+    private boolean launchedForTongueCal = false;
+    private int autoOpenedDesktopId = 0;
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        if (i.getBooleanExtra("usb", false)) nativeSetPreferUsb(true);
+        String uip = i.getStringExtra("usbIp");
+        if (uip != null && !uip.isEmpty()) nativeSetUsbHintIp(uip);
+        if (i.getBooleanExtra("tongueCal", false)) {
+            launchedForTongueCal = true;
+            tongueCalActive = true;
+            nativeSetTongueCal(true);
+        }
         String m = i.getStringExtra("mac");
         if (m != null && !m.isEmpty() && (Link.I.target() == null || !m.equals(Link.I.target().name))) Link.I.connectTo(new Link.Mac(m, "", 9100));
         if (i.getBooleanExtra("vigia", false)) setVigia(true);
@@ -148,6 +163,17 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void connect(String name) { nativeConnectTo(name); }
             @Override public void disconnect() { nativeDisconnect(); }
         });
+        // Cable USB-C: configurar preferencia e iniciar UsbLink ANTES de conectar para nunca caer a Wi-Fi
+        boolean preferUsb = getIntent().getBooleanExtra("usb", false);
+        nativeSetPreferUsb(preferUsb);
+        String usbIp = getIntent().getStringExtra("usbIp");
+        if (usbIp != null && !usbIp.isEmpty()) nativeSetUsbHintIp(usbIp);
+        UsbLink.I.start(this, (h, ifn) -> nativeSetUsbNet(h, ifn));
+        if (getIntent().getBooleanExtra("tongueCal", false)) {
+            launchedForTongueCal = true;
+            tongueCalActive = true;
+            nativeSetTongueCal(true);
+        }
         // La Mac que ya estaba elegida en la ventana del Quest (si hay)
         String mac = getIntent().getStringExtra("mac");
         if (mac != null && !mac.isEmpty()) Link.I.connectTo(new Link.Mac(mac, "", 9100));
@@ -174,8 +200,6 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         applyGestures();
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
-        // Cable USB-C (Horizon OS 2.5+): si está, la Mac se encuentra y se conecta por ahí
-        UsbLink.I.start(this, (h, ifn) -> nativeSetUsbNet(h, ifn));
         // Teclado + sincronización remota de HUD / FrameGen desde Obelisk FX
         final int[] lastRemoteRev = {-1, -1};
         Link.I.addListener(new Link.Listener() {
@@ -196,6 +220,38 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         nativeSetFrameGen(mode);
                     }
                     AppUpdater.handleState(VrActivity.this, o);
+                    // Asistente de calibración de lengua (Obelisk FX): abre el escritorio de la Mac dentro de VR
+                    // para mantener XR_FB_face_tracking2 y las cámaras IR del Quest Pro activas mientras calibrás.
+                    boolean cal = o.optBoolean("tongueCal", false);
+                    if (cal) {
+                        sawTongueCalTrue = true;
+                        if (!tongueCalActive) {
+                            tongueCalActive = true;
+                            nativeSetTongueCal(true);
+                        }
+                        org.json.JSONObject md = o.optJSONObject("mainDisplay");
+                        if (md != null) {
+                            final int mdId = md.optInt("id");
+                            final int mdW = md.optInt("w", 1600), mdH = md.optInt("h", 1000);
+                            if (mdId != 0 && !panels.containsKey(mdId)) {
+                                autoOpenedDesktopId = mdId;
+                                ui.post(() -> openGameWindow(mdId, I18n.t("Pantalla principal"), "", mdW, mdH));
+                            }
+                        }
+                    } else if (tongueCalActive && sawTongueCalTrue) {
+                        tongueCalActive = false;
+                        sawTongueCalTrue = false;
+                        nativeSetTongueCal(false);
+                        if (autoOpenedDesktopId != 0) {
+                            final int cid = autoOpenedDesktopId;
+                            autoOpenedDesktopId = 0;
+                            ui.post(() -> closeWindow(cid));
+                        }
+                        if (launchedForTongueCal && !inGameNow) {
+                            launchedForTongueCal = false;
+                            ui.post(VrActivity::nativeExitVR);
+                        }
+                    }
                 }
                 // Modo Centinela cerrado desde la Mac (Esc o «Salir»)
                 if (o != null && o.has("vigia")) {
@@ -412,6 +468,27 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void applyGestures() { VrActivity.this.applyGestures(); }
             @Override public void handCalibrate(java.util.function.IntConsumer done) { VrActivity.this.handCalibrate(done); }
             @Override public void resetHandCal() { prefs().edit().remove("handCal").remove("handCal2").apply(); applyHandAngles(); }
+            @Override public boolean isDesktopOpen() {
+                org.json.JSONObject st = Link.I.state();
+                org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
+                if (md == null) return false;
+                Panel q = panels.get(md.optInt("id"));
+                return q != null && q.inGame;
+            }
+            @Override public void toggleDesktop() {
+                org.json.JSONObject st = Link.I.state();
+                org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
+                if (md == null) return;
+                int mdId = md.optInt("id");
+                if (mdId == 0) return;
+                Panel q = panels.get(mdId);
+                if (q != null && q.inGame) {
+                    closeWindow(mdId);
+                } else {
+                    openGameWindow(mdId, I18n.t("Pantalla principal"), "", md.optInt("w", 1600), md.optInt("h", 1000));
+                    closeGameMenuPanel(true);
+                }
+            }
             @Override public void toMainMenu() { closeGameMenuPanel(true); nativeExitVR(); }
         });
         show(p, gameMenu.view());

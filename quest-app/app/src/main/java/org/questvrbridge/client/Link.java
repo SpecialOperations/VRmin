@@ -161,38 +161,56 @@ final class Link {
     }
 
     private void discover(int g) {
-        try (DatagramSocket u = new DatagramSocket(null)) {
-            u.setReuseAddress(true);
-            u.setBroadcast(true);
-            u.bind(new InetSocketAddress(9101));
-            u.setSoTimeout(400);
-            byte[] buf = new byte[512];
-            long until = System.currentTimeMillis() + 1200;
-            while (System.currentTimeMillis() < until && running && g == gen && !(target != null && macs.containsKey(target.name))) {
-                DatagramPacket p = new DatagramPacket(buf, buf.length);
-                try { u.receive(p); } catch (java.net.SocketTimeoutException e) { continue; }
-                JSONObject o = new JSONObject(new String(buf, 0, p.getLength(), StandardCharsets.UTF_8));
-                if (!o.has("qvb")) continue;
-                Mac m = new Mac(o.optString("name", "Mac"), p.getAddress().getHostAddress(), o.optInt("port", 9100));
-                m.seen = System.currentTimeMillis();
-                m.idle = o.optBoolean("idle");
-                Mac old = macs.get(m.name);
-                // Si hace poco se vio el servidor encendido, no pisarlo con el aviso de "apagado" de la app
-                if (m.idle && old != null && !old.idle && m.seen - old.seen < 2500) old.seen = m.seen;
-                else if (old != null && old.usb && m.seen - old.seen < 4000) old.seen = m.seen;   // por cable gana al Wi-Fi
-                else macs.put(m.name, m);
-            }
-            // Por el cable USB-C: preguntar quién está (la Mac contesta con su nombre)
-            for (String[] r : UsbLink.I.probe(350)) {
-                JSONObject o = new JSONObject(r[0]);
-                if (!o.has("qvb")) continue;
-                Mac m = new Mac(o.optString("name", "Mac"), r[1], o.optInt("port", 9100));
-                m.seen = System.currentTimeMillis();
-                m.idle = o.optBoolean("idle");
-                m.usb = true;
-                macs.put(m.name, m);
-            }
-        } catch (Exception ignored) { }
+        // Prefer USB-C first: probe ff02::1:9103 before listening on Wi-Fi so wired connections never bounce to Wi-Fi
+        boolean usbTargetReady = false;
+        if (UsbLink.I.net != null && !UsbLink.I.ifname.isEmpty()) {
+            try {
+                for (String[] r : UsbLink.I.probe(350)) {
+                    JSONObject o = new JSONObject(r[0]);
+                    if (!o.has("qvb")) continue;
+                    Mac m = new Mac(o.optString("name", "Mac"), r[1], o.optInt("port", 9100));
+                    m.seen = System.currentTimeMillis();
+                    m.idle = o.optBoolean("idle");
+                    m.usb = true;
+                    macs.put(m.name, m);
+                    if (target != null && m.name.equals(target.name) && !m.idle) usbTargetReady = true;
+                }
+            } catch (Exception ignored) { }
+        }
+        if (!usbTargetReady) {
+            try (DatagramSocket u = new DatagramSocket(null)) {
+                u.setReuseAddress(true);
+                u.setBroadcast(true);
+                u.bind(new InetSocketAddress(9101));
+                u.setSoTimeout(400);
+                byte[] buf = new byte[512];
+                long until = System.currentTimeMillis() + 1200;
+                while (System.currentTimeMillis() < until && running && g == gen && !(target != null && macs.containsKey(target.name))) {
+                    DatagramPacket p = new DatagramPacket(buf, buf.length);
+                    try { u.receive(p); } catch (java.net.SocketTimeoutException e) { continue; }
+                    JSONObject o = new JSONObject(new String(buf, 0, p.getLength(), StandardCharsets.UTF_8));
+                    if (!o.has("qvb")) continue;
+                    Mac m = new Mac(o.optString("name", "Mac"), p.getAddress().getHostAddress(), o.optInt("port", 9100));
+                    m.seen = System.currentTimeMillis();
+                    m.idle = o.optBoolean("idle");
+                    Mac old = macs.get(m.name);
+                    // Si hace poco se vio el servidor encendido, no pisarlo con el aviso de "apagado" de la app
+                    if (m.idle && old != null && !old.idle && m.seen - old.seen < 2500) old.seen = m.seen;
+                    else if (old != null && old.usb && m.seen - old.seen < 4000) old.seen = m.seen;   // por cable gana al Wi-Fi
+                    else macs.put(m.name, m);
+                }
+                // Re-probe USB-C in case the USB network came up while listening for Wi-Fi
+                for (String[] r : UsbLink.I.probe(350)) {
+                    JSONObject o = new JSONObject(r[0]);
+                    if (!o.has("qvb")) continue;
+                    Mac m = new Mac(o.optString("name", "Mac"), r[1], o.optInt("port", 9100));
+                    m.seen = System.currentTimeMillis();
+                    m.idle = o.optBoolean("idle");
+                    m.usb = true;
+                    macs.put(m.name, m);
+                }
+            } catch (Exception ignored) { }
+        }
         long now = System.currentTimeMillis();
         macs.values().removeIf(m -> now - m.seen > 6000);
         final java.util.List<Mac> list = macs();

@@ -55,7 +55,16 @@ final class UsbLink {
                     if (li != null) li.onUsb(n.getNetworkHandle(), ifname);
                 }
                 @Override public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
-                    if (lp != null && lp.getInterfaceName() != null) ifname = lp.getInterfaceName();
+                    if (lp != null && lp.getInterfaceName() != null) {
+                        String next = lp.getInterfaceName();
+                        boolean changed = !next.equals(ifname);
+                        ifname = next;
+                        if (changed && n.equals(net)) {
+                            Log.i(TAG, "Interfaz USB actualizada: " + ifname);
+                            Listener li = listener;
+                            if (li != null) li.onUsb(n.getNetworkHandle(), ifname);
+                        }
+                    }
                 }
                 @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities nc) {
                     kbps = nc.getLinkDownstreamBandwidthKbps();

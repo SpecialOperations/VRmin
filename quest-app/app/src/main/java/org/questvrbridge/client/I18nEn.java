@@ -345,6 +345,8 @@ final class I18nEn {
         m.put("Ocultar", "Hide");
         m.put("Oculto", "Hidden");
         m.put("Pantalla principal", "Main screen");
+        m.put("Escritorio Mac", "Mac Desktop");
+        m.put("Ocultar escritorio", "Hide Desktop");
         m.put("Pantalla principal de la Mac", "Mac's main screen");
         m.put("Pantalla principal en 3D", "Main screen in 3D");
         m.put("Para videos 3D arriba/abajo: cada ojo ve su mitad", "For over/under 3D videos: each eye sees its half");

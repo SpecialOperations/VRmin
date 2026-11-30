@@ -81,7 +81,9 @@ public class MainActivity extends Activity implements MenuUi.Host {
     /// Primero las ventanas se desvanecen suave; recién después arranca la sala VR (con su transición de 2 segundos)
     /// Modo Centinela desde el Modo Panel: la sala VR abre directo en ese modo (como «Empezar» en VRmin Host)
     private boolean sentinel;
+    private boolean tongueCal;
     @Override public void enterSentinel() { sentinel = true; enterVR(); }
+    @Override public void enterTongueCal() { tongueCal = true; enterVR(); }
 
     @Override
     public void enterVR() {
@@ -95,13 +97,19 @@ public class MainActivity extends Activity implements MenuUi.Host {
 
     private void startVR() {
         WindowActivity.closeAll();   // en VR las ventanas se abren dentro de la sala
+        Link.Mac t = Link.I.target();
+        boolean onUsb = (t != null && t.usb) || UsbLink.I.net != null;
+        String usbIp = (t != null && t.usb && t.ip != null) ? t.ip : "";
         Link.I.pauseForVR();
         Intent i = new Intent();
         i.setComponent(new ComponentName(this, VrActivity.class.getName()));
-        Link.Mac t = Link.I.target();
         if (t != null) i.putExtra("mac", t.name);   // la sala VR se conecta a la misma Mac
+        if (onUsb) i.putExtra("usb", true);         // mantener USB-C sin cambiar a Wi-Fi al abrir VR
+        if (!usbIp.isEmpty()) i.putExtra("usbIp", usbIp);
         if (sentinel) i.putExtra("vigia", true);
+        if (tongueCal) i.putExtra("tongueCal", true);
         sentinel = false;
+        tongueCal = false;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
     }

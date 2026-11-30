@@ -155,11 +155,43 @@ static std::string g_usbIf;
 static std::mutex g_llLock;
 static std::vector<std::string> g_macLL;
 static std::string g_cableIp;                   // dirección por el cable que anduvo (se reusa al reconectar)
+static std::string g_usbHintIp;                 // dirección USB pasada desde MainActivity (si ya estaba por cable)
 static std::atomic<bool> g_cableOnly{false};    // ajuste: solo por cable
+static std::atomic<bool> g_preferUsb{false};    // MainActivity ya estaba en USB-C: esperar UsbLink antes de Wi-Fi
+static std::atomic<bool> g_tongueCal{false};    // calibración de lengua activa en Obelisk FX (no auto-salir a 2D)
+
+static const char *jsonValStart(const char *js, const char *key) {
+    std::string pat = std::string("\"") + key + "\"";
+    const char *p = strstr(js, pat.c_str());
+    if (!p) return nullptr;
+    p += pat.size();
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    if (*p != ':') return nullptr;
+    ++p;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    return p;
+}
+static std::string jsonStr(const char *js, const char *key, const char *def) {
+    const char *p = jsonValStart(js, key);
+    if (!p || *p != '"') return def;
+    ++p;
+    const char *e = strchr(p, '"');
+    return e ? std::string(p, e - p) : std::string(def);
+}
+static int jsonInt(const char *js, const char *key, int def) {
+    const char *p = jsonValStart(js, key);
+    if (!p) return def;
+    int v = atoi(p);
+    return v > 0 ? v : def;
+}
+static bool jsonBool(const char *js, const char *key) {
+    const char *p = jsonValStart(js, key);
+    return p && strncmp(p, "true", 4) == 0;
+}
 static void parseLL(const char *js) {
-    const char *p = strstr(js, "\"ll\":[");
-    if (!p) return;
-    p += 6;
+    const char *p = jsonValStart(js, "ll");
+    if (!p || *p != '[') return;
+    ++p;
     std::vector<std::string> v;
     while (*p && *p != ']') {
         const char *q = strchr(p, '"'); if (!q) break;
@@ -207,82 +239,114 @@ static void askStart(const std::string &ip) {
     close(u);
 }
 
-static std::string discoverMac(int &port) {
-    int u = socket(AF_INET, SOCK_DGRAM, 0);
-    if (u < 0) return "";
-    int one = 1;
-    setsockopt(u, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    setsockopt(u, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
-    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(BEACON_PORT); a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(u, (sockaddr *)&a, sizeof a) != 0) { close(u); sleep(1); return ""; }
-    timeval tv{1, 0};
-    setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    char buf[512];
-    double until = nowMs() + 1200;
-    while (nowMs() < until) {
-        sockaddr_in from{}; socklen_t fl = sizeof from;
-        ssize_t n = recvfrom(u, buf, sizeof buf - 1, 0, (sockaddr *)&from, &fl);
-        if (n <= 0) break;
-        buf[n] = 0;
-        if (!strstr(buf, "\"qvb\"")) continue;
-        parseLL(buf);
-        MacSeen m;
-        const char *pp = strstr(buf, "\"port\":");
-        m.port = pp ? atoi(pp + 7) : NATIVE_PORT;
-        if (m.port <= 0) m.port = NATIVE_PORT;
-        m.idle = strstr(buf, "\"idle\":true") != nullptr;
-        std::string name = "Mac";
-        const char *np = strstr(buf, "\"name\": \"");
-        if (np) { np += 9; const char *e = strchr(np, '"'); if (e) name.assign(np, e - np); }
-        char ip[64];
-        inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
-        m.ip = ip; m.seen = nowMs();
-        std::lock_guard<std::mutex> lk(g_macLock);
-        auto it = g_macs.find(name);
-        // si hace poco se vio el servidor encendido, no pisarlo con el aviso de "apagado" de la app
-        if (m.idle && it != g_macs.end() && !it->second.idle && m.seen - it->second.seen < 2500) it->second.seen = m.seen;
-        else if (it != g_macs.end() && it->second.usb && m.seen - it->second.seen < 4000) { }   // por cable gana al Wi-Fi
-        else g_macs[name] = m;
-    }
-    close(u);
-    // Por el cable USB-C: preguntar a todos (ff02::1) en el puerto 9103; la app de la Mac contesta con su nombre
+/// Pregunta por el cable USB-C (ff02::1:9103); actualiza g_macs con cada Mac que responda (usb=true).
+/// Devuelve true si encontró a g_target listo (!idle) por USB-C.
+static bool probeUsbMacs(int waitMs, std::string *targetIpOut = nullptr, int *targetPortOut = nullptr) {
     uint64_t nh = g_usbNet.load();
     std::string ifn;
     { std::lock_guard<std::mutex> lk(g_usbLock); ifn = g_usbIf; }
-    if (nh && !ifn.empty()) {
-        int v = socket(AF_INET6, SOCK_DGRAM, 0);
-        if (v >= 0 && android_setsocknetwork((net_handle_t)nh, v) == 0) {
-            timeval tv6{0, 150000};
-            setsockopt(v, SOL_SOCKET, SO_RCVTIMEO, &tv6, sizeof tv6);
-            sockaddr_in6 all{}; all.sin6_family = AF_INET6; all.sin6_port = htons(9103);
-            inet_pton(AF_INET6, "ff02::1", &all.sin6_addr);
-            all.sin6_scope_id = if_nametoindex(ifn.c_str());
-            const char *q = "{\"qvb\":\"probe\"}";
-            sendto(v, q, strlen(q), 0, (sockaddr *)&all, sizeof all);
-            double until6 = nowMs() + 350;
-            while (nowMs() < until6) {
-                sockaddr_in6 from{}; socklen_t fl = sizeof from;
-                ssize_t n = recvfrom(v, buf, sizeof buf - 1, 0, (sockaddr *)&from, &fl);
+    if (!nh || ifn.empty()) return false;
+    int v = socket(AF_INET6, SOCK_DGRAM, 0);
+    if (v < 0) return false;
+    bool targetReady = false;
+    if (android_setsocknetwork((net_handle_t)nh, v) == 0) {
+        timeval tv6{0, 150000};
+        setsockopt(v, SOL_SOCKET, SO_RCVTIMEO, &tv6, sizeof tv6);
+        sockaddr_in6 all{}; all.sin6_family = AF_INET6; all.sin6_port = htons(9103);
+        inet_pton(AF_INET6, "ff02::1", &all.sin6_addr);
+        all.sin6_scope_id = if_nametoindex(ifn.c_str());
+        const char *q = "{\"qvb\":\"probe\"}";
+        sendto(v, q, strlen(q), 0, (sockaddr *)&all, sizeof all);
+        char buf[512];
+        double until6 = nowMs() + waitMs;
+        while (nowMs() < until6) {
+            sockaddr_in6 from{}; socklen_t fl = sizeof from;
+            ssize_t n = recvfrom(v, buf, sizeof buf - 1, 0, (sockaddr *)&from, &fl);
+            if (n <= 0) continue;
+            buf[n] = 0;
+            if (!strstr(buf, "\"qvb\"")) continue;
+            MacSeen m;
+            m.port = jsonInt(buf, "port", NATIVE_PORT);
+            m.idle = jsonBool(buf, "idle");
+            std::string name = jsonStr(buf, "name", "Mac");
+            char ip[80];
+            inet_ntop(AF_INET6, &from.sin6_addr, ip, sizeof ip);
+            m.ip = std::string(ip) + "%" + ifn; m.seen = nowMs(); m.usb = true;
+            std::lock_guard<std::mutex> lk(g_macLock);
+            g_macs[name] = m;
+            if (!g_target.empty() && name == g_target && !m.idle) {
+                targetReady = true;
+                if (targetIpOut) *targetIpOut = m.ip;
+                if (targetPortOut) *targetPortOut = m.port;
+                break;
+            }
+        }
+    }
+    close(v);
+    return targetReady;
+}
+
+static std::string discoverMac(int &port) {
+    // 1. Preferir siempre USB-C primero: si g_target contesta por cable y está listo, devolver directo sin esperar Wi-Fi
+    std::string usbHitIp;
+    int usbHitPort = NATIVE_PORT;
+    if (probeUsbMacs(350, &usbHitIp, &usbHitPort) && !usbHitIp.empty()) {
+        std::string json = "[";
+        {
+            std::lock_guard<std::mutex> lk(g_macLock);
+            for (auto &kv : g_macs) {
+                if (json.size() > 1) json += ",";
+                json += "{\"name\":\"" + kv.first + "\",\"ip\":\"" + kv.second.ip + "\",\"idle\":" + (kv.second.idle ? "true" : "false")
+                      + ",\"usb\":" + (kv.second.usb ? "true" : "false") + "}";
+            }
+            g_serverName = g_target;
+        }
+        javaMacs(json + "]");
+        port = usbHitPort;
+        return usbHitIp;
+    }
+
+    // 2. Escuchar avisos por Wi-Fi (UDP 9101)
+    int u = socket(AF_INET, SOCK_DGRAM, 0);
+    if (u >= 0) {
+        int one = 1;
+        setsockopt(u, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        setsockopt(u, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+        sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(BEACON_PORT); a.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (bind(u, (sockaddr *)&a, sizeof a) == 0) {
+            timeval tv{0, 400000};
+            setsockopt(u, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+            char buf[512];
+            double until = nowMs() + 1200;
+            while (nowMs() < until) {
+                sockaddr_in from{}; socklen_t fl = sizeof from;
+                ssize_t n = recvfrom(u, buf, sizeof buf - 1, 0, (sockaddr *)&from, &fl);
                 if (n <= 0) continue;
                 buf[n] = 0;
                 if (!strstr(buf, "\"qvb\"")) continue;
+                parseLL(buf);
                 MacSeen m;
-                const char *pp = strstr(buf, "\"port\":");
-                m.port = pp ? atoi(pp + 7) : NATIVE_PORT;
-                if (m.port <= 0) m.port = NATIVE_PORT;
-                m.idle = strstr(buf, "\"idle\":true") != nullptr;
-                std::string name = "Mac";
-                const char *np = strstr(buf, "\"name\": \"");
-                if (np) { np += 9; const char *e = strchr(np, '"'); if (e) name.assign(np, e - np); }
-                char ip[80];
-                inet_ntop(AF_INET6, &from.sin6_addr, ip, sizeof ip);
-                m.ip = std::string(ip) + "%" + ifn; m.seen = nowMs(); m.usb = true;
+                m.port = jsonInt(buf, "port", NATIVE_PORT);
+                m.idle = jsonBool(buf, "idle");
+                std::string name = jsonStr(buf, "name", "Mac");
+                char ip[64];
+                inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+                m.ip = ip; m.seen = nowMs();
                 std::lock_guard<std::mutex> lk(g_macLock);
-                g_macs[name] = m;
+                auto it = g_macs.find(name);
+                // si hace poco se vio el servidor encendido, no pisarlo con el aviso de "apagado" de la app
+                if (m.idle && it != g_macs.end() && !it->second.idle && m.seen - it->second.seen < 2500) it->second.seen = m.seen;
+                else if (it != g_macs.end() && it->second.usb && m.seen - it->second.seen < 4000) { }   // por cable gana al Wi-Fi
+                else g_macs[name] = m;
+                if (!g_target.empty() && name == g_target && !m.idle) break;
             }
         }
-        if (v >= 0) close(v);
+        close(u);
     }
+
+    // 3. Re-probar USB-C por si la interfaz apareció mientras escuchábamos Wi-Fi
+    probeUsbMacs(300);
+
     // Avisarle a la interfaz qué Macs hay, y decidir si conectar
     std::string json = "[", ip;
     {
@@ -389,8 +453,8 @@ static std::string tryCableLL() {
 /// Cable enchufado con la conexión por Wi-Fi: en cuanto la Mac contesta por el cable, se corta la conexión
 /// (el hilo de red se vuelve a conectar solo y elige el cable). Lo prueba durante unos 20 s.
 static void usbSwitchLater() {
-    // Vigilante permanente: mientras haya red por el cable y la conexión vaya por Wi-Fi, cada 2 s se fija si la
-    // Mac contesta por el cable; si contesta, corta (el hilo de red se reconecta y elige el cable)
+    // Vigilante permanente: mientras haya red por el cable y la conexión vaya por Wi-Fi, cada 2 s se fija si
+    // g_target contesta por el cable; SOLO corta el Wi-Fi cuando ya tenemos una IP USB-C verificada y guardada en g_cableIp.
     static std::atomic<bool> running{false};
     if (running.exchange(true)) return;
     int fails = 0;
@@ -398,14 +462,20 @@ static void usbSwitchLater() {
         sleep(2);
         int fd = g_sock.load();
         if (fd < 0 || g_connUsb) continue;
-        std::string direct = usbMacAnswers() ? "" : tryCableLL();
-        if (!direct.empty()) { std::lock_guard<std::mutex> lk(g_llLock); g_cableIp = direct; }
-        if (!direct.empty() || usbMacAnswers()) {
-            LOGI("Cable USB: me paso del Wi-Fi al cable");
+        std::string usbIp;
+        int usbPort = NATIVE_PORT;
+        if (!probeUsbMacs(400, &usbIp, &usbPort) || usbIp.empty()) {
+            usbIp = tryCableLL();
+        }
+        if (!usbIp.empty()) {
+            { std::lock_guard<std::mutex> lk(g_llLock); g_cableIp = usbIp; }
+            LOGI("Cable USB: me paso del Wi-Fi al cable (%s)", usbIp.c_str());
             sendLog("Cable USB-C: la Mac contesta por el cable; me paso del Wi-Fi al cable");
             shutdown(fd, SHUT_RDWR);
             sleep(4);
-        } else if (++fails % 15 == 1) sendLog("Cable USB-C: hay red por el cable pero la Mac no contesta por ahí (¿VRmin Host abierta?)");
+        } else if (++fails % 15 == 1) {
+            sendLog("Cable USB-C: hay red por el cable pero la Mac no contesta por ahí (¿Obelisk FX / VRmin Host abierto?)");
+        }
     }
     running = false;
 }
@@ -852,14 +922,29 @@ Java_org_questvrbridge_client_VrActivity_nativeSetCableOnly(JNIEnv *, jclass, jb
     if (on && g_sock >= 0 && !g_connUsb) shutdown(g_sock, SHUT_RDWR);   // reconectar (ahora solo por el cable)
 }
 extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetPreferUsb(JNIEnv *, jclass, jboolean on) {
+    g_preferUsb = on;
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetUsbHintIp(JNIEnv *env, jclass, jstring ip) {
+    const char *c = ip ? env->GetStringUTFChars(ip, nullptr) : nullptr;
+    { std::lock_guard<std::mutex> lk(g_llLock); g_usbHintIp = c ? c : ""; }
+    if (c) env->ReleaseStringUTFChars(ip, c);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetTongueCal(JNIEnv *, jclass, jboolean on) {
+    g_tongueCal = on;
+}
+extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetUsbNet(JNIEnv *env, jclass, jlong handle, jstring ifn) {
     const char *c = ifn ? env->GetStringUTFChars(ifn, nullptr) : nullptr;
-    { std::lock_guard<std::mutex> lk(g_usbLock); g_usbIf = c ? c : ""; }
+    std::string curIf;
+    { std::lock_guard<std::mutex> lk(g_usbLock); g_usbIf = c ? c : ""; curIf = g_usbIf; }
     if (c) env->ReleaseStringUTFChars(ifn, c);
     g_usbNet = (uint64_t)handle;
-    LOGI("Cable USB: %s", handle ? g_usbIf.c_str() : "sin conexión");
-    // Si ya estabas conectado por Wi-Fi y enchufás el cable: pasarse al cable (cuando la Mac contesta por ahí)
-    if (handle) std::thread(usbSwitchLater).detach();
+    LOGI("Cable USB: %s", handle ? curIf.c_str() : "sin conexión");
+    // Si ya estabas conectado por Wi-Fi y enchufás el cable (o terminó de inicializar la interfaz): pasarse al cable
+    if (handle && !curIf.empty()) std::thread(usbSwitchLater).detach();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1629,12 +1714,37 @@ static void micSet(bool on) {
 
 static void networkLoop() {
     jenv();   // este hilo también le habla a la parte Java
+    // Si MainActivity venía conectada por USB-C, esperar brevemente a que UsbLink entregue handle + interfaz
+    // antes del primer discoverMac() para conectar directo por USB-C sin caer a Wi-Fi.
+    if (g_preferUsb.load()) {
+        for (int i = 0; i < 50 && g_running; i++) {
+            bool ready = false;
+            if (g_usbNet.load()) {
+                std::lock_guard<std::mutex> lk(g_usbLock);
+                ready = !g_usbIf.empty();
+            }
+            if (ready) break;
+            usleep(50000);
+        }
+    }
     while (g_running) {
         int port = NATIVE_PORT;
         std::string ip;
-        {   // por el cable con una dirección que ya anduvo
-            std::lock_guard<std::mutex> lk(g_llLock);
-            if (g_usbNet.load() && !g_cableIp.empty() && !g_serverName.empty()) ip = g_cableIp;
+        {   // por el cable con una dirección que ya anduvo (o la IP USB-C heredada de MainActivity)
+            std::string curIf;
+            { std::lock_guard<std::mutex> lk(g_usbLock); curIf = g_usbIf; }
+            if (g_usbNet.load() && !curIf.empty()) {
+                std::lock_guard<std::mutex> lk(g_llLock);
+                std::string tgt;
+                { std::lock_guard<std::mutex> mlk(g_macLock); tgt = g_target; if (!tgt.empty() && g_serverName.empty()) g_serverName = tgt; }
+                if (!g_cableIp.empty() && !g_serverName.empty()) {
+                    ip = g_cableIp;
+                } else if (!g_usbHintIp.empty() && !g_serverName.empty()) {
+                    // Normalizar sufijo %ifname a la interfaz USB actual
+                    size_t pc = g_usbHintIp.find('%');
+                    ip = (pc != std::string::npos ? g_usbHintIp.substr(0, pc) : g_usbHintIp) + "%" + curIf;
+                }
+            }
         }
         if (ip.empty()) {
             ip = discoverMac(port);
@@ -1657,8 +1767,12 @@ static void networkLoop() {
         int fd = connectTo(ip, port);
         if (fd < 0) {
             LOGE("No pude conectar con %s:%d", ip.c_str(), port);
-            { std::lock_guard<std::mutex> lk(g_llLock); if (ip == g_cableIp) g_cableIp.clear(); }
+            { std::lock_guard<std::mutex> lk(g_llLock); if (ip == g_cableIp) g_cableIp.clear(); g_usbHintIp.clear(); }
             sleep(1); continue;
+        }
+        if (ip.find(':') != std::string::npos) {
+            std::lock_guard<std::mutex> lk(g_llLock);
+            g_cableIp = ip;
         }
         LOGI("Conectado a la Mac %s (%s)", ip.c_str(), g_serverName.c_str());
         {   // lo primero que recibe la Mac (antes que cualquier otro mensaje)
@@ -8659,8 +8773,8 @@ static void applyHaptics(App &app) {
 // Quest Pro Eye Tracking (XR_FB_eye_tracking_social) + Face Tracking (XR_FB_face_tracking2 / v1)
 // Streams compact binary packet 0x0C to Mac host (ObeliskVRRenderer) for VRCFaceTracking / VRChat OSC.
 static void faceTrackingUpdate(App &app, XrTime displayTime) {
-    if (g_sock.load() < 0) return;
-
+    // Initialize eye & face trackers as soon as OpenXR session is active (even before TCP connects)
+    // so Quest Pro IR cameras wake immediately for qpro-camd and Obelisk FX tongue calibration.
     if (app.hasEyeTrack && app.eyeTracker == XR_NULL_HANDLE && !app.eyeTrackChecked && g_eyeAllowed.load() == 1) {
         app.eyeTrackChecked = true;
         XrSystemEyeTrackingPropertiesFB ep{XR_TYPE_SYSTEM_EYE_TRACKING_PROPERTIES_FB};
@@ -8768,7 +8882,7 @@ static void faceTrackingUpdate(App &app, XrTime displayTime) {
         }
     }
 
-    if (flags == 0) return;
+    if (flags == 0 || g_sock.load() < 0) return;
     if (!app.faceTrackLogged) {
         app.faceTrackLogged = true;
         sendLog("Eye & Face Tracking activo (ojos=%s, cara=%s, expresiones=%u)",
@@ -9626,7 +9740,7 @@ void android_main(android_app *a) {
         }
         int ps = g_panelState;
         if (ps == 2) gameSeen = true;
-        if (ps == 1 && gameSeen && g_sock >= 0) {
+        if (ps == 1 && gameSeen && g_sock >= 0 && !g_tongueCal.load()) {
             if (lobbySince == 0) lobbySince = nowMs();
             else if (nowMs() - lobbySince > 2500) { back2D = true; sendLog("VR game closed → returning to Panel Mode"); break; }
         } else lobbySince = 0;

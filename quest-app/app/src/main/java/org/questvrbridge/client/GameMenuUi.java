@@ -37,6 +37,9 @@ final class GameMenuUi implements Link.Listener {
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
+        /** Mostrar u ocultar el escritorio de la Mac flotando dentro de VR (mantiene VR y seguimiento facial activos). */
+        default void toggleDesktop() { }
+        default boolean isDesktopOpen() { return false; }
         /** Calibrar las manos (con los controles agarrados): avisa qué manos quedaron (bit 0 izquierda, bit 1 derecha; 8 = no se pudo). */
         default void handCalibrate(java.util.function.IntConsumer done) { }
         default void resetHandCal() { }
@@ -130,7 +133,7 @@ final class GameMenuUi implements Link.Listener {
         String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay")) + confirmQuit + showGestures + screensPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
                 + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
                 + selEye + selFps + selMbps + selFov + selFovC + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
-                + host.isWindowOpen(WindowUi.MONITOR_ID) + calMsg;
+                + host.isWindowOpen(WindowUi.MONITOR_ID) + host.isDesktopOpen() + calMsg;
         if (key.equals(drawnKey)) return;
         drawnKey = key;
         head.removeAllViews(); left.removeAllViews(); right.removeAllViews();
@@ -154,6 +157,11 @@ final class GameMenuUi implements Link.Listener {
                 host.closeGameMenu();
             });
             head.addView(quit);
+            TextView deskBtn = Ui.pill(ctx, I18n.t(host.isDesktopOpen() ? "Ocultar escritorio" : "Escritorio Mac"));
+            deskBtn.setOnClickListener(v -> { host.toggleDesktop(); drawnKey = ""; render(); });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.leftMargin = dp(ctx, 12);
+            head.addView(deskBtn, dlp);
             TextView main = Ui.pill(ctx, I18n.t("Menú principal"));
             main.setOnClickListener(v -> host.toMainMenu());
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
