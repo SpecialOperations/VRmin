@@ -201,8 +201,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         applyGestures();
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
-        // Teclado + sincronización remota de HUD / FrameGen desde Obelisk FX
-        final int[] lastRemoteRev = {-1, -1};
+        // Teclado + sincronización remota de HUD / FrameGen / CableOnly desde Obelisk FX
+        final int[] lastRemoteRev = {-1, -1, -1};
         Link.I.addListener(new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
                 if (o != null) {
@@ -219,6 +219,13 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         int mode = Math.max(0, Math.min(2, o.optInt("remoteFrameGen", 0)));
                         prefs().edit().putInt("frameGen", mode).apply();
                         nativeSetFrameGen(mode);
+                    }
+                    int cabRev = o.optInt("remoteCableOnlyRev", 0);
+                    if (cabRev > 0 && cabRev != lastRemoteRev[2] && o.has("remoteCableOnly") && !o.isNull("remoteCableOnly")) {
+                        lastRemoteRev[2] = cabRev;
+                        boolean on = o.optBoolean("remoteCableOnly", false);
+                        prefs().edit().putBoolean("cableOnly", on).apply();
+                        nativeSetCableOnly(on);
                     }
                     AppUpdater.handleState(VrActivity.this, o);
                     // Asistente de calibración de lengua (Obelisk FX): abre el escritorio de la Mac dentro de VR
@@ -459,6 +466,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void openGameWindow(int id, String app, String title, int w, int h) { VrActivity.this.openGameWindow(id, app, title, w, h); }
             @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame; }
             @Override public void setHud(boolean on) { VrActivity.this.setHud(on); }
+            @Override public void setFrameGen(int mode) { nativeSetFrameGen(mode); }
             @Override public void setGameHands(boolean on) { nativeSetGameHands(on); }
             @Override public void setHandGestures(boolean on) { nativeSetHandGestures(on); }
             @Override public void setHandAngles(float pitch, float roll) { applyHandAngles(); }

@@ -417,23 +417,6 @@ final class MenuUi implements Link.Listener {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.topMargin = dp(ctx, 4);
         side.addView(help, hlp);
-        // «Algo anda mal»: la Mac junta los registros en un .zip en su Escritorio
-        TextView bug = Ui.label(ctx, I18n.t("Algo anda mal"), 17, Ui.TEXT2, true);
-        bug.setGravity(Gravity.CENTER_VERTICAL);
-        Ui.leadingIcon(bug, "bulb", 22, Ui.TEXT2);
-        bug.setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11));
-        bug.setBackground(Ui.hoverable(ctx, 0, 999, false));
-        bug.setClickable(true);
-        bug.setOnClickListener(v -> {
-            if (Link.I.state() == null) { Tutorials.confirm(rootView, I18n.t("Algo anda mal"), I18n.t("Conectate a tu Mac primero: el reporte lo arma VRmin Host con los registros de la Mac."), I18n.t("Ir a Conexión"), () -> setTab(TAB_MACS)); return; }
-            Tutorials.confirm(rootView, I18n.t("Algo anda mal"),
-                    I18n.t("VRmin Host junta los registros de la Mac, del visor y de los juegos en un .zip en el Escritorio de la Mac. Mandalo cuando pidas ayuda y contá qué pasó. No incluye claves ni datos personales."),
-                    I18n.t("Armar el reporte"), () -> {
-                        Link.I.send("{\"type\":\"report\"}");
-                        rootView.postDelayed(() -> Tutorials.confirm(rootView, I18n.t("Algo anda mal"), I18n.t("Listo: VRmin Host armó un reporte en el Escritorio de la Mac («VRmin reporte…zip»). Mandalo cuando pidas ayuda y contá qué pasó."), I18n.t("Entendido"), () -> { }), 400);
-                    });
-        });
-        side.addView(bug, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         side.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
         footer = Ui.label(ctx, "", 13, Ui.TEXT2, false);
         footer.setPadding(dp(ctx, 10), 0, dp(ctx, 6), dp(ctx, 10));
@@ -700,11 +683,13 @@ final class MenuUi implements Link.Listener {
 
     private int lastRemoteHudRev = -1;
     private int lastRemoteFrameGenRev = -1;
+    private int lastRemoteCableRev = -1;
     private boolean autoCalVr = false;
 
     @Override
     public void onState(JSONObject o) {
         String st = o.optString("status");
+        boolean prefChanged = false;
         // Remote Performance HUD toggle controlled from Obelisk FX on Mac
         int hudRev = o.optInt("remoteHudRev", 0);
         if (hudRev > 0 && hudRev != lastRemoteHudRev && o.has("remoteHud") && !o.isNull("remoteHud")) {
@@ -712,6 +697,7 @@ final class MenuUi implements Link.Listener {
             boolean on = o.optBoolean("remoteHud", false);
             prefs().edit().putBoolean("hud", on).apply();
             host.setHud(on);
+            prefChanged = true;
         }
         // Remote Quest Frame Generation (Off / Auto-Fill / Half-Rate SpaceWarp) controlled from Obelisk FX
         int fgRev = o.optInt("remoteFrameGenRev", 0);
@@ -720,7 +706,18 @@ final class MenuUi implements Link.Listener {
             int mode = Math.max(0, Math.min(2, o.optInt("remoteFrameGen", 0)));
             prefs().edit().putInt("frameGen", mode).apply();
             host.setFrameGen(mode);
+            prefChanged = true;
         }
+        // Remote USB-C Cable Only toggle controlled from Obelisk FX
+        int cabRev = o.optInt("remoteCableOnlyRev", 0);
+        if (cabRev > 0 && cabRev != lastRemoteCableRev && o.has("remoteCableOnly") && !o.isNull("remoteCableOnly")) {
+            lastRemoteCableRev = cabRev;
+            boolean on = o.optBoolean("remoteCableOnly", false);
+            prefs().edit().putBoolean("cableOnly", on).apply();
+            host.setCableOnly(on);
+            prefChanged = true;
+        }
+        if (prefChanged) drawnKey = "";
         AppUpdater.handleState(ctx, o);
         // Un juego VR abierto desde la ventana del Quest: solo se ve dentro de VR, así que entramos solos (una vez por juego)
         boolean gameOn = o.optBoolean("game");
@@ -771,7 +768,7 @@ final class MenuUi implements Link.Listener {
             key += setKey;
         } else if (st != null) {
             key += tab == TAB_ROOM ? setKey
-                    : tab == TAB_SET ? st.optJSONObject("cfg") + "" + st.optJSONObject("adv") + setKey
+                    : tab == TAB_SET ? st.optJSONObject("cfg") + "" + st.optJSONObject("adv") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + setKey
                     : tab == TAB_GAMES ? st.optJSONArray("games") + "" + st.optBoolean("busy") + st.optBoolean("game") + st.optJSONObject("adv") + st.optJSONObject("cfg") + gameCfgName + gamesQuality
                     : st.optBoolean("desk") + st.optString("deskErr") + st.optJSONArray("windows") + st.optJSONArray("displays") + st.optBoolean("monitor") + st.optString("monitorErr")
                     + st.optBoolean("depth3d") + st.optString("depthStatus") + mode3D() + openMonitors(st);
@@ -901,17 +898,21 @@ final class MenuUi implements Link.Listener {
         long nowP = android.os.SystemClock.uptimeMillis();
         if (wasPairing) { wasPairing = false; if (Link.I.isConnected() && pairSent.length() == 6) pairOkUntil = nowP + 1600; }
         if (nowP < pairOkUntil) { renderPairedOk(); return; }
-        header(I18n.t("Conexión"), I18n.t("Macs con VRmin Host abierto en tu red Wi-Fi."));
-        // Conexión: a mano, solo por cable (el mismo ajuste que en Ajustes › Conexión)
+        header(I18n.t("Conexión"), I18n.t("Macs con Obelisk FX abierto por USB-C o Wi-Fi."));
+        // Conexión: a mano, solo por cable (el mismo ajuste que en Ajustes y en Obelisk FX)
         toggle(content, null, I18n.t("Solo por cable USB-C"), I18n.t("Los juegos y las pantallas van siempre por el cable (sin Wi-Fi). Sin cable no se conecta."),
-                prefs().getBoolean("cableOnly", false), on -> { prefs().edit().putBoolean("cableOnly", on).apply(); host.setCableOnly(on); });
+                prefs().getBoolean("cableOnly", false), on -> {
+                    prefs().edit().putBoolean("cableOnly", on).apply();
+                    host.setCableOnly(on);
+                    Link.I.send("{\"type\":\"pref\",\"cableOnly\":" + on + "}");
+                });
         List<Link.Mac> list = Link.I.macs();
         Link.Mac t = Link.I.target();
         boolean conn = Link.I.isConnected();
         if (t != null && !list.isEmpty() && list.stream().noneMatch(m -> m.name.equals(t.name))) list.add(0, t);
         if (list.isEmpty() && t != null) list.add(t);
         if (list.isEmpty()) {
-            TextView e = Ui.label(ctx, I18n.t("Buscando…\n\nAbrí VRmin Host en la Mac. El Quest y la Mac tienen que estar en la misma red."), 17, Ui.TEXT2, false);
+            TextView e = Ui.label(ctx, I18n.t("Buscando…\n\nAbrí Obelisk FX en tu Mac (por USB-C o en la misma red Wi-Fi)."), 17, Ui.TEXT2, false);
             e.setPadding(0, dp(ctx, 20), 0, 0);
             content.addView(e);
             return;
@@ -1335,13 +1336,13 @@ final class MenuUi implements Link.Listener {
     }
 
     // Opciones (lo que se guarda y cómo se muestra — sincronizadas 1:1 con Obelisk FX)
-    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200, 300, 400, 500};
+    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 80, 90, 120}, MBPSS = {40, 60, 100, 150, 200, 300, 400, 500};
     private static final String[] EYE_NAMES = {"1024\nNormal", "1280\nAlta", "1440\nEquilibrada", "1536\nMuy alta", "1832\nNativa Quest Pro", "2048\nPara Macs Pro o Max",
             "2304\nPara Macs Max o Ultra · con HEVC", "2560\nPara Macs Ultra · con HEVC"};
-    private static final String[] MBPS_NAMES = {"40 Mbps\nBaja", "70 Mbps\nMedia", "100 Mbps\nAlta", "150 Mbps\nMuy alta", "200 Mbps\nMáxima HEVC",
+    private static final String[] MBPS_NAMES = {"40 Mbps\nMuy baja", "60 Mbps\nBaja", "100 Mbps\nMedia", "150 Mbps\nAlta", "200 Mbps\nMáxima HEVC",
             "300 Mbps\nH.264 · Wi-Fi 6E o cable", "400 Mbps\nH.264 · mejor por cable", "500 Mbps\nH.264 máxima · por cable"};
-    private static final String[] CODECS = {"hevc", "h264"};
-    private static final String[] AUDIOS = {"quest", "mac", "both"};
+    static final String[] CODECS = {"hevc", "h264"};
+    static final String[] AUDIOS = {"quest", "mac", "both"};
     private static final int[] D_MAXW = {1280, 1920, 2560}, D_FPS = {30, 60}, D_MBPS = {10, 20, 30, 40};
     private static final String[] HAND_NAMES = {"Control remoto", "Celular", "Banana", "Lápiz"};
     /// Colores del láser (los mismos que dibuja la sala; el primero, ámbar, es el clásico)
@@ -1400,7 +1401,7 @@ final class MenuUi implements Link.Listener {
     private int selFov = -1, selFovC = -1, selCodec = -1;
     private static final String[] MODE_NAMES = {"Apagado", "IA", "Lado a lado (SBS)", "Arriba/abajo"};
     /// Ajustes de calidad predeterminados (los mismos que en Obelisk FX): posiciones en EYES, FPSS y MBPSS
-    static final int[][] PRESETS = {{0, 0, 0}, {2, 1, 2}, {4, 1, 3}, {5, 1, 4}};
+    static final int[][] PRESETS = {{0, 0, 1}, {2, 2, 2}, {4, 2, 3}, {5, 2, 4}};
     static final String[] PRESET_NAMES = {"Bajo", "Medio", "Alto", "Ultra"};
     static final String[] PRESET_FOR = {"MacBook Air con M1, o si el Wi-Fi es lento", "MacBook Air, Mac mini e iMac (M1 a M4)",
             "MacBook Pro y Mac mini con chip Pro", "Chip Max o Ultra (MacBook Pro, Mac Studio)"};
@@ -1497,19 +1498,43 @@ final class MenuUi implements Link.Listener {
         if (setPage != null && !host.inVR() && (setPage.equals("image") || setPage.equals("hands") || setPage.equals("laser") || setPage.equals("3d") || setPage.equals("height") || setPage.equals("move"))) setPage = null;
 
         if (setPage == null) {
-            header(I18n.t("Ajustes"), I18n.t("Todo se guarda solo."));
+            header(I18n.t("Ajustes"), I18n.t("Sincronizados con Obelisk FX."));
             content.addView(Ui.section(ctx, I18n.t("General")));
             navRow("lang", "globe", I18n.english() ? "Language" : "Idioma", I18n.english() ? "English" : "Español");
             toggle(content, null, I18n.t("Solo por cable USB-C"), I18n.t("Los juegos y las pantallas van siempre por el cable (sin Wi-Fi). Sin cable no se conecta."),
-                    prefs().getBoolean("cableOnly", false), on -> { prefs().edit().putBoolean("cableOnly", on).apply(); host.setCableOnly(on); });
+                    prefs().getBoolean("cableOnly", false), on -> {
+                        prefs().edit().putBoolean("cableOnly", on).apply();
+                        host.setCableOnly(on);
+                        Link.I.send("{\"type\":\"pref\",\"cableOnly\":" + on + "}");
+                    });
             toggle(content, "stats", I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"), prefs().getBoolean("hud", false),
-                    on -> { prefs().edit().putBoolean("hud", on).apply(); host.setHud(on); });
+                    on -> {
+                        prefs().edit().putBoolean("hud", on).apply();
+                        host.setHud(on);
+                        Link.I.send("{\"type\":\"pref\",\"hud\":" + on + "}");
+                    });
+            if (online) {
+                boolean micDriver = st.optBoolean("micDriver", false);
+                boolean micOn = st.optBoolean("remoteMic", true);
+                toggle(content, null, I18n.t("Micrófono del visor (VRmin Mic)"),
+                        micDriver ? I18n.t("Usa el micrófono del Quest en los juegos VR y restaura el de la Mac al salir.")
+                                  : I18n.t("Instalá el driver VRmin Mic en Obelisk FX › VR para usar el micrófono del visor."),
+                        micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
+            }
+            option(content, I18n.t("Generación de cuadros"), I18n.t("Suaviza los juegos VR si bajan de los Hz del visor"),
+                    new String[]{I18n.t("Apagado"), I18n.t("Automático\nRelleno"), I18n.t("SpaceWarp\nMitad de Hz")},
+                    Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
+                    i -> {
+                        prefs().edit().putInt("frameGen", i).apply();
+                        host.setFrameGen(i);
+                        Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                    });
             content.addView(Ui.section(ctx, I18n.t("Calidad")));
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
             navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");
             String hostLabel = (online && st.optBoolean("obelisk"))
                     ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
-                    : I18n.t("VRmin ") + version() + I18n.t(" · en la Mac: VRmin Host");
+                    : I18n.t("VRmin ") + version() + I18n.t(" · Obelisk FX");
             TextView about = Ui.label(ctx, hostLabel, 13, Ui.TEXT3, false);
             about.setPadding(dp(ctx, 6), dp(ctx, 26), 0, 0);
             content.addView(about);
@@ -1811,11 +1836,19 @@ final class MenuUi implements Link.Listener {
             else if (custEye >= 0) { selEye = custEye; selFps = custFps; selMbps = custMbps; }
             redraw();
         }, true);
-        if (sel == PRESETS.length) qualityDetail(selEye, selFps, selMbps, selFov, selFovC, i -> selEye = i, i -> selFps = i, i -> selMbps = i, i -> selFov = i, i -> selFovC = i);
+        if (sel == PRESETS.length) qualityDetail(selEye, selFps, selMbps, selFov, selFovC,
+                i -> selEye = i,
+                i -> selFps = i,
+                i -> { selMbps = i; if (MBPSS[i] > 200) selCodec = 1; },
+                i -> selFov = i,
+                i -> selFovC = i);
         content.addView(Ui.section(ctx, I18n.t("Sonido y video")));
         option(content, I18n.t("Sonido"), null, new String[]{audioName(0), audioName(1), audioName(2)}, selAudio, i -> selAudio = i);
-        if (sel == PRESETS.length) option(content, I18n.t("Códec de video"), I18n.t("HEVC da mejor imagen con los mismos Mbps. H.264 queda por ahora, por si HEVC anda mal."),
-                new String[]{I18n.t("HEVC\nRecomendado"), I18n.t("H.264\nEl de antes")}, selCodec, i -> selCodec = i);
+        option(content, I18n.t("Códec de video"), I18n.t("HEVC hasta 200 Mbps · H.264 hasta 500 Mbps (ideal por cable USB-C)."),
+                new String[]{I18n.t("HEVC\nHasta 200 Mbps"), I18n.t("H.264\nHasta 500 Mbps")}, selCodec, i -> {
+                    selCodec = i;
+                    if (i == 0 && MBPSS[selMbps] > 200) selMbps = indexOf(MBPSS, 200);
+                });
         boolean changed = EYES[selEye] != cfg.optInt("eye") || FPSS[selFps] != cfg.optInt("fps") || MBPSS[selMbps] != cfg.optInt("mbps")
                 || !AUDIOS[selAudio].equals(cfg.optString("audio", "quest")) || !CODECS[selCodec].equals(cfg.optString("codec", "hevc"))
                 || selFov != fovLevel(cfg) || (selFov > 0 && selFovC != fovSize(cfg));
@@ -1838,7 +1871,8 @@ final class MenuUi implements Link.Listener {
         String[] en = new String[EYE_NAMES.length];
         for (int i = 0; i < en.length; i++) en[i] = I18n.t(EYE_NAMES[i]);
         option(content, I18n.t("Nitidez"), I18n.t("Píxeles por ojo") + "\n" + I18n.t("Si hay un juego abierto, hay que volver a abrirlo para que se aplique."), en, eye, pEye);
-        option(content, I18n.t("Fluidez"), I18n.t("Cuadros por segundo"), new String[]{I18n.t("72 Hz\nAhorra"), I18n.t("90 Hz\nRecomendado"), I18n.t("120 Hz\nMás suave")}, fps, pFps);
+        option(content, I18n.t("Fluidez"), I18n.t("Cuadros por segundo"),
+                new String[]{I18n.t("72 Hz\nAhorra"), I18n.t("80 Hz\nEquilibrado"), I18n.t("90 Hz\nRecomendado"), I18n.t("120 Hz\nMás suave")}, fps, pFps);
         String[] mn = new String[MBPS_NAMES.length];
         for (int i = 0; i < mn.length; i++) mn[i] = I18n.t(MBPS_NAMES[i]);
         option(content, I18n.t("Calidad de imagen"), I18n.t("Más = menos manchas, pide más al Wi-Fi"), mn, mbps, pMbps);
@@ -1969,7 +2003,7 @@ final class MenuUi implements Link.Listener {
         }
         JSONArray games = st.optJSONArray("games");
         int n = games == null ? 0 : games.length();
-        if (n == 0) { content.addView(Ui.label(ctx, I18n.t("No hay juegos instalados en el Steam de VRmin Host."), 16, Ui.TEXT2, false)); return; }
+        if (n == 0) { content.addView(Ui.label(ctx, I18n.t("No hay juegos VR detectados en Obelisk FX."), 16, Ui.TEXT2, false)); return; }
         // Un juego ya abierto en la Mac (por ejemplo, después de cambiar la calidad): volver a él o cerrarlo
         if (st.optBoolean("game")) {
             String gn = st.optString("gameName");
@@ -1991,7 +2025,7 @@ final class MenuUi implements Link.Listener {
         gameGrid(vr, busy);
         if (!flat.isEmpty()) {
             content.addView(Ui.section(ctx, I18n.t("Juegos planos")));
-            TextView fh = Ui.label(ctx, I18n.t("Se abren como una ventana de la Mac, acá en Studio (sin pasar al modo de juego)."), 14, Ui.TEXT2, false);
+            TextView fh = Ui.label(ctx, I18n.t("Se abren como una ventana de la Mac."), 14, Ui.TEXT2, false);
             fh.setPadding(dp(ctx, 4), 0, 0, 0);
             content.addView(fh);
             gameGrid(flat, busy);

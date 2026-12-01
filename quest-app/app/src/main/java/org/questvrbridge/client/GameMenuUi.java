@@ -27,6 +27,7 @@ final class GameMenuUi implements Link.Listener {
         void openGameWindow(int id, String app, String title, int w, int h);
         boolean isWindowOpen(int id);
         void setHud(boolean on);
+        default void setFrameGen(int mode) { }
         void setGameHands(boolean on);
         void setHandGestures(boolean on);
         default void setHandAngles(float pitch, float roll) { }
@@ -54,9 +55,10 @@ final class GameMenuUi implements Link.Listener {
 
     private final LinearLayout left, right, head;
     private boolean showGestures = false;
-    // Imagen del juego (se guarda en la Mac): lo elegido acá hasta tocar «Aplicar»
-    private static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200, 300, 400, 500};
-    private int selEye = -1, selFps = -1, selMbps = -1, selFov = 0, selFovC = 1;
+    // Imagen del juego (se guarda en la Mac): sincronizada 1:1 con MenuUi y Obelisk FX
+    private static final int[] EYES = MenuUi.EYES, FPSS = MenuUi.FPSS, MBPSS = MenuUi.MBPSS;
+    private int selEye = -1, selFps = -1, selMbps = -1, selFov = 0, selFovC = 1, selCodec = 0, selAudio = 0;
+    private String lastCfgSig = "";
     private boolean showDetail = false, applied = false;
     private int custEye = -1, custFps = -1, custMbps = -1;   // lo último personalizado
     private int qAll = -1;                 // la imagen se cambia para: 1 = todos los juegos · 0 = este juego (-1 = según tenga la suya)
@@ -97,7 +99,7 @@ final class GameMenuUi implements Link.Listener {
         lp2.leftMargin = dp(c, 26);
         cols.addView(ls, lp1);
         cols.addView(rs, lp2);
-        TextView foot = Ui.label(c, I18n.t("Para abrir o cerrar este menú: mantené el botón de menú del control izquierdo (o el pellizco del meñique izquierdo). Mientras está abierto, el juego no recibe los botones."), 13, Ui.TEXT3, false);
+        TextView foot = Ui.label(c, I18n.t("Mantené el botón de menú del control izquierdo para abrir o cerrar este menú."), 13, Ui.TEXT3, false);
         foot.setPadding(dp(c, 4), dp(c, 12), 0, 0);
         card.addView(foot);
         list = left;   // (compatibilidad con el resto de la clase)
@@ -106,7 +108,7 @@ final class GameMenuUi implements Link.Listener {
     }
 
     View view() { return root; }
-    void start() { Link.I.addListener(this); Tutorials.auto(root, "juego_menu"); }
+    void start() { Link.I.addListener(this); }
     void stop() { Link.I.removeListener(this); }
 
     private SharedPreferences prefs() { return ctx.getSharedPreferences("qvb", Context.MODE_PRIVATE); }
@@ -130,9 +132,9 @@ final class GameMenuUi implements Link.Listener {
 
     private void render() {
         JSONObject st = Link.I.state();
-        String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay")) + confirmQuit + showGestures + screensPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
-                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
-                + selEye + selFps + selMbps + selFov + selFovC + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
+        String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false)) + confirmQuit + showGestures + screensPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
+                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
+                + selEye + selFps + selMbps + selFov + selFovC + selCodec + selAudio + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
                 + host.isWindowOpen(WindowUi.MONITOR_ID) + host.isDesktopOpen() + calMsg;
         if (key.equals(drawnKey)) return;
         drawnKey = key;
@@ -212,8 +214,28 @@ final class GameMenuUi implements Link.Listener {
         hn.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
         hn.setOnClickListener(v -> { handsPage = true; drawnKey = ""; render(); slide(1); });
         left.addView(hn);
-        toggle(I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Wi-Fi y demora"),
-                prefs().getBoolean("hud", false), on -> { prefs().edit().putBoolean("hud", on).apply(); host.setHud(on); });
+        toggle(I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"),
+                prefs().getBoolean("hud", false), on -> {
+                    prefs().edit().putBoolean("hud", on).apply();
+                    host.setHud(on);
+                    Link.I.send("{\"type\":\"pref\",\"hud\":" + on + "}");
+                });
+        if (st != null) {
+            boolean micDriver = st.optBoolean("micDriver", false);
+            boolean micOn = st.optBoolean("remoteMic", true);
+            toggle(I18n.t("Micrófono del visor (VRmin Mic)"),
+                    micDriver ? I18n.t("Usa el micrófono del Quest en VR")
+                              : I18n.t("Instalá VRmin Mic en Obelisk FX › VR"),
+                    micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
+        }
+        leftPills(I18n.t("Generación de cuadros"), I18n.t("Suaviza el juego si baja de los Hz del visor"),
+                new String[]{I18n.t("Apagado"), I18n.t("Automático"), "SpaceWarp"},
+                Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
+                i -> {
+                    prefs().edit().putInt("frameGen", i).apply();
+                    host.setFrameGen(i);
+                    Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                });
 
         // Tu altura (la misma que en Ajustes de la sala): se aplica al instante
         left.addView(Ui.section(ctx, I18n.t("Tu altura")));
@@ -236,29 +258,9 @@ final class GameMenuUi implements Link.Listener {
                 else pr.edit().putFloat("heightM", MenuUi.HEIGHTS[i - off]).putBoolean("standReal", false).apply();
                 host.applyHeight();
             });
-            TextView hh = Ui.label(ctx, I18n.t("Metros. En el Modo Centinela la cabeza va siempre a la altura elegida (1,75 si elegiste «Real»)."), 13, Ui.TEXT2, false);
+            TextView hh = Ui.label(ctx, I18n.t("Metros."), 13, Ui.TEXT2, false);
             hh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
             left.addView(hh);
-        }
-
-        // Modo Centinela: jugar sin el visor puesto, mirando la Mac
-        left.addView(Ui.section(ctx, I18n.t("Modos")));
-        if (!host.vigia()) {
-            // Como en la barra lateral: tocarlo muestra su tutorial (con «Empezar»); si lo apagaste, empieza directo
-            LinearLayout vg = Ui.row(ctx, "eye", I18n.t("Modo Centinela"), I18n.t("Jugá sin el visor puesto: el juego se ve en la Mac"));
-            TextView go = Ui.primary(ctx, I18n.t("Empezar"));
-            go.setTextSize(14);
-            go.setPadding(dp(ctx, 16), dp(ctx, 6), dp(ctx, 16), dp(ctx, 6));
-            vg.addView(go);
-            Runnable start = () -> Tutorials.orStart(root, "centinela", I18n.t("Empezar el Modo Centinela"), () -> host.setVigia(true));
-            vg.setOnClickListener(v -> start.run());
-            go.setOnClickListener(v -> start.run());
-            left.addView(vg);
-        } else {
-            LinearLayout cal = Ui.row(ctx, "recenter", I18n.t("Calibrar la altura"), I18n.t("Parate derecho con los controles delante del pecho: en 3 segundos se toma tu posición"));
-            cal.setOnClickListener(v -> host.vigiaCalibrate());
-            left.addView(cal);
-            toggle(I18n.t("Modo Centinela"), I18n.t("Encendido: el juego se ve en la Mac"), true, on -> { if (!on) host.setVigia(false); });
         }
 
         // Derecha: imagen del juego
@@ -538,9 +540,17 @@ final class GameMenuUi implements Link.Listener {
             try { q = new JSONObject(cfg.toString()); for (String k : new String[]{"eye", "fps", "mbps", "fov"}) if (own.has(k)) q.put(k, own.get(k)); }
             catch (Exception ignored) { }
         }
-        int curEye = indexOf(EYES, q.optInt("eye", 1024)), curFps = indexOf(FPSS, q.optInt("fps", 90)), curMbps = indexOf(MBPSS, q.optInt("mbps", 70));
+        int curEye = indexOf(EYES, q.optInt("eye", 1024)), curFps = indexOf(FPSS, q.optInt("fps", 90)), curMbps = indexOf(MBPSS, q.optInt("mbps", 100));
         int curFov = MenuUi.fovLevel(q), curFovC = MenuUi.fovSize(q);
-        if (selEye < 0) { selEye = curEye; selFps = curFps; selMbps = curMbps; selFov = curFov; selFovC = curFovC; }
+        int curCodec = cfg.optString("codec", "hevc").equals("h264") ? 1 : 0;
+        String curAudioStr = cfg.optString("audio", "quest");
+        int curAudio = curAudioStr.equals("mac") ? 1 : curAudioStr.equals("both") ? 2 : 0;
+        String cfgSig = qAll + "|" + curEye + "|" + curFps + "|" + curMbps + "|" + curFov + "|" + curFovC + "|" + curCodec + "|" + curAudio;
+        if (selEye < 0 || !cfgSig.equals(lastCfgSig)) {
+            lastCfgSig = cfgSig;
+            selEye = curEye; selFps = curFps; selMbps = curMbps; selFov = curFov; selFovC = curFovC;
+            selCodec = curCodec; selAudio = curAudio;
+        }
         int prof = MenuUi.presetOf(selEye, selFps, selMbps);
         if (prof < 0) { custEye = selEye; custFps = selFps; custMbps = selMbps; }   // (para volver a «Personalizado» con lo tuyo)
         final int nP = MenuUi.PRESETS.length;
@@ -560,16 +570,31 @@ final class GameMenuUi implements Link.Listener {
             pills(I18n.t("Nitidez"), I18n.t("Píxeles por ojo · más = la Mac trabaja más") + "\n" + I18n.t("Hay que volver a abrir el juego para que se aplique."),
                     new String[]{"1024", "1280", "1440", "1536", "1832", "2048", "2304", "2560"}, selEye, i -> { selEye = i; applied = false; });
             pills(I18n.t("Fluidez"), I18n.t("Cuadros por segundo del visor"),
-                    new String[]{"72 Hz", "90 Hz", "120 Hz"}, selFps, i -> { selFps = i; applied = false; });
+                    new String[]{"72 Hz", "80 Hz", "90 Hz", "120 Hz"}, selFps, i -> { selFps = i; applied = false; });
             pills(I18n.t("Calidad de imagen"), I18n.t("Mbps · >200 Mbps requiere H.264 o cable USB-C"),
-                    new String[]{"40", "70", "100", "150", "200", "300", "400", "500"}, selMbps, i -> { selMbps = i; applied = false; });
+                    new String[]{"40", "60", "100", "150", "200", "300", "400", "500"}, selMbps, i -> {
+                        selMbps = i;
+                        if (MBPSS[i] > 200) selCodec = 1;
+                        applied = false;
+                    });
+        }
+        if (qAll == 1) {
+            pills(I18n.t("Códec de video"), I18n.t("HEVC hasta 200 Mbps · H.264 hasta 500 Mbps"),
+                    new String[]{"HEVC", "H.264"}, selCodec, i -> {
+                        selCodec = i;
+                        if (i == 0 && MBPSS[selMbps] > 200) selMbps = indexOf(MBPSS, 200);
+                        applied = false;
+                    });
+            pills(I18n.t("Sonido"), null,
+                    new String[]{I18n.t("Solo visor"), I18n.t("Solo Mac"), I18n.t("En los dos")}, selAudio, i -> { selAudio = i; applied = false; });
         }
         // Foveated encoding: el borde de cada ojo va más chico (menos demora, más nitidez en el centro)
         pills(I18n.t("Foveated encoding"), I18n.t("Borde más liviano: menos demora y un centro más nítido"),
                 new String[]{I18n.t("Apagado"), I18n.t("Suave"), I18n.t("Medio"), I18n.t("Fuerte")}, selFov, i -> { selFov = i; applied = false; });
         if (selFov > 0) pills(I18n.t("Tamaño del centro nítido"), null,
                 new String[]{I18n.t("Chico"), I18n.t("Medio"), I18n.t("Grande")}, selFovC, i -> { selFovC = i; applied = false; });
-        boolean changed = selEye != curEye || selFps != curFps || selMbps != curMbps || selFov != curFov || (selFov > 0 && selFovC != curFovC);
+        boolean changed = selEye != curEye || selFps != curFps || selMbps != curMbps || selFov != curFov || (selFov > 0 && selFovC != curFovC)
+                || (qAll == 1 && (selCodec != curCodec || selAudio != curAudio));
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -580,6 +605,9 @@ final class GameMenuUi implements Link.Listener {
         apply.setOnClickListener(v -> {
             String vals = "\"eye\":" + EYES[selEye] + ",\"fps\":" + FPSS[selFps] + ",\"mbps\":" + MBPSS[selMbps]
                     + ",\"fov\":\"" + MenuUi.fovString(ctx, selFov, selFovC) + "\"";
+            if (qAll == 1) {
+                vals += ",\"codec\":\"" + MenuUi.CODECS[selCodec] + "\",\"audio\":\"" + MenuUi.AUDIOS[selAudio] + "\"";
+            }
             Link.I.send(qAll == 0 ? "{\"type\":\"gamecfg\",\"scope\":\"game\"," + vals + "}" : "{\"type\":\"settings\"," + vals + "}");
             applied = true; drawnKey = ""; render();
         });

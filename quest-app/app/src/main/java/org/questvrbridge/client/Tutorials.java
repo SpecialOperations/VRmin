@@ -38,159 +38,51 @@ final class Tutorials {
     static final String[][] GROUPS = {
             {"start", "Primeros pasos", "Getting started"},
             {"screens", "Pantallas y ventanas", "Screens and windows"},
-            {"studio", "Studio", "Studio"},
-            {"games", "Juegos", "Games"},
-            {"sentinel", "Modo Centinela", "Sentinel Mode"},
-            {"rec", "Grabar", "Recording"},
+            {"games", "Juegos VR", "VR Games"},
     };
 
     static final Tut[] ALL = {
             // ---------------------------------------------------------------- primeros pasos
-            new Tut("modos", "studio", "start", "Los modos de VRmin", "VRmin's modes", new String[][]{
-                    s("panel", "Modo Panel: tu Mac en ventanas del Quest, como cualquier ventana de Meta. La usás junto a otras apps y juegos (por ejemplo, con un video o el navegador al lado).", "Panel Mode: your Mac in Quest windows, like any other Meta window. Use it alongside other apps and games (say, next to a video or the browser)."),
-                    s("studio", "Modo Studio: una sala inmersiva (o tu cuarto real) con las pantallas de la Mac del tamaño que quieras.", "Studio Mode: an immersive room (or your real room) with your Mac's screens at any size."),
-                    s("gamepad", "Modo Juego: los juegos VR de Steam corren en la Mac y los jugás en el visor.", "Game Mode: Steam VR games run on the Mac and you play them in the headset."),
-                    s("eye", "Modo Centinela: jugás sin el visor puesto. El visor queda apoyado mirándote y el juego se ve en la Mac.", "Sentinel Mode: play without wearing the headset. It sits facing you and the game shows on the Mac."),
-                    s("help", "Todos los tutoriales están en «Ayuda», cuando los quieras ver de nuevo.", "Every tutorial is in “Help” whenever you want to see it again."),
-            }),
             new Tut("conectar", "laptop", "start", "Conectar tu Mac", "Connecting your Mac", new String[][]{
-                    s("laptop", "Abrí VRmin Host en la Mac.", "Open VRmin Host on the Mac."),
-                    s("cable", "El Quest y la Mac en la misma red Wi-Fi, o unidos con un cable USB-C (más estable y con menos demora).", "The Quest and the Mac on the same Wi-Fi, or joined by a USB-C cable (steadier, with less delay)."),
-                    s("check", "Elegí tu Mac en «Conexión». La primera vez, escribí el código de 6 números que aparece en la Mac.", "Pick your Mac in “Connection”. The first time, type the 6-digit code shown on the Mac."),
+                    s("laptop", "Abrí Obelisk FX en la Mac y activá el servidor VR.", "Open Obelisk FX on your Mac and start the VR server."),
+                    s("cable", "Uní el Quest y la Mac con un cable USB-C (prioridad automática, menor demora) o usá la misma red Wi-Fi.", "Connect your Quest to the Mac with a USB-C cable (prioritized automatically, lowest latency) or use the same Wi-Fi network."),
+                    s("check", "Elegí tu Mac en «Conexión». La primera vez, escribí el código de 6 números que aparece en Obelisk FX.", "Pick your Mac in “Connection”. The first time, enter the 6-digit pairing code shown in Obelisk FX."),
             }),
             // ---------------------------------------------------------------- pantallas
             new Tut("escritorio", "display", "screens", "Ver tu Mac", "Seeing your Mac", new String[][]{
-                    s("display", "En «Escritorio» activás la pantalla principal de la Mac.", "In “Desktop” you turn on the Mac's main screen."),
-                    s("window", "También podés abrir ventanas sueltas de una app, cada una en su propia pantalla.", "You can also open single app windows, each on its own screen."),
-                    s("addDisplay", "«Agregar monitor» suma primero tus otros monitores físicos y, cuando ya están todos, uno virtual que la Mac usa como una pantalla más.", "“Add monitor” first adds your other physical monitors and, once they're all open, a virtual one the Mac uses as one more screen."),
-            }),
-            new Tut("barra", "menu", "screens", "Los botones de cada pantalla", "Each screen's buttons", new String[][]{
-                    s("bulb", "Arriba a la izquierda, lo de la ventana:", "Top left, the window itself:"),
-                    s("menu", "Abre o cierra el menú de VRmin.", "Opens or closes the VRmin menu."),
-                    s("keyboard", "Teclado virtual.", "Virtual keyboard."),
-                    s("laser", "El láser toca esta pantalla. Apagado, el láser la atraviesa sin hacer clic (sus botones se siguen usando): útil para usar el mouse de la Mac.", "The laser touches this screen. When off, the laser passes through without clicking (its buttons still work): handy for using the Mac's mouse."),
-                    s("lock", "Fijar a tu vista: la pantalla te sigue cuando girás la cabeza.", "Pin to your view: the screen follows you when you turn your head."),
-                    s("recenter", "La vuelve a poner delante tuyo.", "Puts it back in front of you."),
-                    s("close", "Cerrar (la pantalla principal no se cierra).", "Close (the main screen can't be closed)."),
-                    s("bulb", "Abajo a la derecha, la imagen:", "Bottom right, the picture:"),
-                    s("cube", "3D: convierte la imagen en 3D con IA, o muestra videos lado a lado y arriba/abajo. Mantenelo para la intensidad.", "3D: turns the image 3D with AI, or shows side-by-side and top/bottom videos. Hold it for the strength."),
-                    s("size", "Tamaño: mantenelo apretado y mové el control a los costados.", "Size: hold it and move the controller sideways."),
-                    s("curve", "Curva: igual que el tamaño.", "Curve: same as size."),
-                    s("filter", "Filtro de imagen: cada toque pasa al siguiente.", "Image filter: each tap goes to the next one."),
-                    s("swapDisplay", "Cambiar de monitor: muestra otro monitor de la Mac en esta pantalla.", "Switch monitor: shows another Mac monitor on this screen."),
-                    s("addDisplay", "Agregar monitor: primero los físicos, después uno virtual.", "Add monitor: physical ones first, then a virtual one."),
-                    s("stats", "Rendimiento: cuadros por segundo, Mbps y demora.", "Performance: frames per second, Mbps and delay."),
-                    s("sliders", "Ajustes de las pantallas (calidad, cuadros por segundo y sonido).", "Screen settings (quality, frame rate and sound)."),
-                    s("help", "Apuntale un segundo a un botón y aparece su nombre. Los grises no se usan en esa pantalla.", "Point at a button for a second to see its name. Grey ones don't apply to that screen."),
-            }),
-            new Tut("mover_ventanas", "move", "screens", "Mover y acomodar pantallas", "Moving and arranging screens", new String[][]{
-                    s("pinch", "Apuntá a la barrita de abajo de la pantalla, apretá el gatillo (o pellizcá) y, sin soltar, llevala adonde quieras.", "Point at the small bar under the screen, press the trigger (or pinch) and, holding it, move it anywhere."),
-                    s("recenter", "El botón de la mira la trae de nuevo delante tuyo.", "The crosshair button brings it back in front of you."),
-                    s("lock", "Con el candado, te sigue cuando girás.", "With the lock, it follows you when you turn."),
-                    s("bulb", "En Living y Cine la pantalla principal es fija; en Espacio y Passthrough todo flota.", "In Living room and Cinema the main screen is fixed; in Space and Passthrough everything floats."),
-            }),
-            // ---------------------------------------------------------------- studio
-            new Tut("studio_menu", "menu", "studio", "Abrir el menú en Studio", "Opening the menu in Studio", new String[][]{
-                    s("menu", "Tocá el botón de menú en la barra de la pantalla principal.", "Tap the menu button on the main screen's bar."),
-                    s("watch", "O mirá un momento el borde de tu mano, del lado del meñique: aparece el menú en la mano.", "Or look at the edge of your hand (little-finger side) for a moment: the menu appears on your hand."),
-                    s("trigger", "El láser sale de una sola mano. Para pasarlo a la otra, apretá el gatillo de esa mano.", "The laser comes from one hand. To switch, press the other hand's trigger."),
-            }),
-            new Tut("moverse", "move", "studio", "Moverte por la sala", "Moving around the room", new String[][]{
-                    s("joystick", "Teletransporte: joystick derecho hacia atrás, apuntá al piso y soltá.", "Teleport: right joystick back, aim at the floor and let go."),
-                    s("joystick", "Girar: joystick derecho a los costados.", "Turn: right joystick left or right."),
-                    s("move", "Caminar con el joystick izquierdo: se activa en Ajustes › Moverte por la sala.", "Walking with the left joystick: turn it on in Settings › Moving around the room."),
-                    s("bulb", "En la sala Passthrough no te movés: es tu cuarto real.", "In the Passthrough room you don't move: it's your real room."),
-            }),
-            new Tut("manos", "hand", "studio", "Usar las manos sin controles", "Using your hands, no controllers", new String[][]{
-                    s("pinch", "Apuntá con la mano y juntá índice y pulgar para hacer clic.", "Point with your hand and touch index finger to thumb to click."),
-                    s("hand", "Para teletransportarte: mano derecha en forma de pistola, apuntá al piso y bajá el pulgar.", "To teleport: right hand like a pistol, aim at the floor and drop your thumb."),
-                    s("sliders", "En Ajustes › Gestos elegís qué hace cada gesto, en Studio y en los juegos (y armás macros).", "In Settings › Gestures you choose what each gesture does, in Studio and in games (and build macros)."),
-            }),
-            new Tut("salas", "room", "studio", "Las salas", "The rooms", new String[][]{
-                    s("room", "Living: un living con una tele grande fija.", "Living room: a living room with a big fixed TV."),
-                    s("studio", "Espacio: todo flota; ponés las pantallas donde quieras.", "Space: everything floats; put screens wherever you want."),
-                    s("display", "Cine: una pantalla gigante en una sala oscura.", "Cinema: a giant screen in a dark theater."),
-                    s("camera", "Passthrough: tu cuarto real. Todo flota y no te movés; tus manos se ven delante de las pantallas.", "Passthrough: your real room. Everything floats and you stay put; your hands show in front of the screens."),
-            }),
-            new Tut("ajustes_rapidos", "sliders", "studio", "Ajustes rápidos", "Quick settings", new String[][]{
-                    s("sliders", "Arriba de todo en «Ajustes»: cada ícono prende o apaga algo al instante.", "At the top of “Settings”: each icon turns something on or off right away."),
-                    s("plus", "Con «Editar» lo armás a tu gusto: dejá solo lo que más usás (las manos, el portal, el teclado, moverte con las manos, grabar…) y sacá lo que no.", "With “Edit” you make it yours: keep only what you use most (hands, portal, keyboard, moving with your hands, recording…) and drop the rest."),
-            }),
-            new Tut("portal", "portal", "studio", "El portal", "The portal", new String[][]{
-                    s("portal", "Un hueco hacia tu cuarto real: para ver el teclado, la taza o la puerta sin salir de la sala.", "A window into your real room: see your keyboard, mug or door without leaving the room."),
-                    s("pinch", "Fuera de las pantallas, pellizcá (o apretá el gatillo) y recorré el contorno con la punta del índice o del control. Al soltar, queda listo.", "Away from the screens, pinch (or press the trigger) and trace the outline with your fingertip or controller. Let go and it's ready."),
-                    s("bulb", "Para hacer otro, apagalo y volvé a prenderlo desde los ajustes rápidos.", "To draw another, turn it off and on again from quick settings."),
+                    s("display", "En «Escritorio» activás la pantalla principal de tu Mac, o abrila encima de un juego con «Escritorio Mac».", "In “Desktop” you can view your Mac's main screen, or open it over any VR game with “Mac Desktop”."),
+                    s("window", "También podés abrir ventanas sueltas de apps o agregar un monitor virtual desde «Más ventanas».", "You can also open individual app windows or add a virtual monitor from “More windows”."),
+                    s("pinch", "En VR, agarrá la barrita debajo de una ventana flotante con el menú abierto para moverla.", "In VR, grab the bar beneath a floating window while the in-game menu is open to move it."),
             }),
             // ---------------------------------------------------------------- juegos
-            new Tut("juego_abrir", "gamepad", "games", "Abrir un juego", "Opening a game", new String[][]{
-                    s("gamepad", "En «Juegos» tocá la portada. VRmin pasa solo al Modo Juego.", "In “Games”, tap the cover. VRmin switches to Game Mode by itself."),
-                    s("bulb", "La primera vez un juego puede tardar en abrir: la Mac lo está preparando.", "The first launch can take a while: the Mac is getting the game ready."),
-                    s("sliders", "La calidad (resolución, Hz y Mbps) está en Ajustes › Juegos VR y en el menú del juego.", "Quality (resolution, Hz and Mbps) is in Settings › VR games and in the game menu."),
+            new Tut("juego_abrir", "gamepad", "games", "Abrir un juego VR", "Playing VR games", new String[][]{
+                    s("gamepad", "Tocá un juego en «Juegos» (o abrilo desde Obelisk FX en la Mac). VRmin entra solo en modo VR.", "Tap a game in “Games” (or launch it from Obelisk FX on your Mac). VRmin switches into VR automatically."),
+                    s("sliders", "Los ajustes de calidad, HUD, micrófono y generación de cuadros se sincronizan en vivo con Obelisk FX.", "Quality, Performance HUD, headset mic, and Frame Generation settings stay synced live with Obelisk FX."),
             }),
             new Tut("juego_menu", "menu", "games", "El menú dentro del juego", "The in-game menu", new String[][]{
-                    s("menu", "Mantené el botón de menú del control izquierdo (o el pellizco del meñique izquierdo).", "Hold the left controller's menu button (or a left little-finger pinch)."),
-                    s("gamepad", "Mientras está abierto, el juego no recibe tus botones.", "While it's open, the game doesn't get your buttons."),
-                    s("window", "Desde ahí abrís pantallas de la Mac que flotan mientras jugás, y cambiás tu altura, la calidad y los gestos.", "From there you open Mac screens that float while you play, and change your height, quality and gestures."),
-                    s("close", "«Cerrar el juego» lo cierra en la Mac (tocá dos veces).", "“Close game” closes it on the Mac (tap twice)."),
+                    s("menu", "Mantené el botón de menú del control izquierdo para abrir o cerrar este menú.", "Hold the left controller's menu button to open or close this menu."),
+                    s("gamepad", "Mientras está abierto, el juego no recibe tus botones.", "While it is open, the game does not receive controller input."),
+                    s("window", "Desde ahí abrís «Escritorio Mac» o ventanas flotantes, y ajustás calidad, sonido, micrófono y altura.", "From here you can open “Mac Desktop” or floating windows, and adjust quality, audio, mic, and height."),
+                    s("close", "«Cerrar el juego» cierra el juego en la Mac (tocá dos veces).", "“Close game” closes the game on your Mac (tap twice)."),
             }),
             new Tut("altura", "visor", "games", "Tu altura", "Your height", new String[][]{
-                    s("visor", "Sentado: el juego te pone a la altura que elijas, como si estuvieras parado.", "Seated: the game puts you at the height you choose, as if you were standing."),
-                    s("move", "De pie: «Real» usa tu altura de verdad, o elegí una.", "Standing: “Real” uses your actual height, or pick one."),
-                    s("sliders", "Se cambia en Ajustes › Tu altura o en el menú del juego, al instante.", "Change it in Settings › Your height or in the game menu, instantly."),
-            }),
-            // ---------------------------------------------------------------- centinela
-            new Tut("centinela", "eye", "sentinel", "El Modo Centinela", "Sentinel Mode", new String[][]{
-                    s("eye", "Jugá juegos VR sin ponerte el visor: queda apoyado mirándote, sigue tus controles con sus cámaras y el juego se ve en la pantalla de la Mac. Ideal para jugar sentado, para partidas largas o para mostrarle el juego a otros.", "Play VR games without wearing the headset: it sits facing you, tracks your controllers with its cameras, and the game shows on the Mac's screen. Great for playing seated, long sessions, or showing the game to others."),
-                    s("cable", "Conectá el visor a la Mac con un cable USB-C.", "Connect the headset to the Mac with a USB-C cable."),
-                    s("laptop", "La primera vez: en VRmin Host, «Modo Centinela» › «Instalar» (necesita el modo desarrollador; el «?» de ahí explica cómo). Así la pantalla del visor no se apaga.", "The first time: in VRmin Host, “Sentinel Mode” › “Install” (needs developer mode; the “?” there explains how). That keeps the headset's display on."),
-                    s("display", "Dónde ponerlo: encima del monitor, apuntando un poco hacia abajo, es lo mejor para jugar sentado. Para jugar parado, en un estante o trípode a la altura de la cabeza, a 1–2 m.", "Where to put it: on top of the monitor, tilted slightly down, is best for playing seated. For standing, on a shelf or tripod at head height, 1–2 m away."),
-                    s("bulb", "Que te vea las manos todo el tiempo: buena luz y nada delante de los controles.", "Make sure it always sees your hands: good light and nothing in front of the controllers."),
-                    s("recenter", "Centrar el juego: mirá al visor con los controles delante del pecho y mantené el botón de menú izquierdo.", "Center the game: face the headset with the controllers in front of your chest and hold the left menu button."),
-                    s("joystick", "Mirar alrededor: apoyá el pulgar en el joystick derecho (sin moverlo) y girá el control. La vista se queda donde la dejes.", "Look around: rest your thumb on the right joystick (without moving it) and turn the controller. The view stays where you leave it."),
-                    s("camera", "Con la cámara de la Mac, el juego también sigue tu cabeza (se prende en la ventana del Modo Centinela). Tu altura sale de Ajustes › Tu altura.", "With the Mac's camera, the game also follows your head (turn it on in the Sentinel Mode window). Your height comes from Settings › Your height."),
-                    s("close", "Para salir: cerrá la ventana del Modo Centinela en la Mac o apretá Esc.", "To exit: close the Sentinel Mode window on the Mac or press Esc."),
-            }),
-            // ---------------------------------------------------------------- grabar
-            new Tut("grabar", "record", "rec", "Grabar un video", "Recording a video", new String[][]{
-                    s("record", "Tocá «Grabar» en los ajustes rápidos, o en la tarjeta «Grabación» de VRmin Host. Otro toque la termina.", "Tap “Record” in quick settings, or on the “Recording” card in VRmin Host. Tap again to stop."),
-                    s("cable", "Con el visor conectado por cable se graba también lo que ves en el visor; si no, solo la Mac.", "With the headset on the cable, what you see in the headset is recorded too; otherwise only the Mac."),
-                    s("laptop", "Los videos quedan en Películas › VRmin, en la Mac. Van sin sonido.", "Videos go to Movies › VRmin on the Mac. They have no sound."),
-                    s("bulb", "La grabación del visor sale con los dos ojos lado a lado: para un video, recortá uno.", "The headset recording has both eyes side by side: crop one for a video."),
+                    s("visor", "Sentado: el juego te pone a la altura que elijas, como si estuvieras de pie.", "Seated: the game places you at your chosen height as if you were standing."),
+                    s("move", "De pie: «Real» usa tu altura medida por el visor, o elegí una fija.", "Standing: “Real” uses your measured headset height, or pick a fixed height."),
             }),
     };
 
     static Tut find(String id) { for (Tut t : ALL) if (t.id.equals(id)) return t; return null; }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("qvb", Context.MODE_PRIVATE); }
-    /** Los que ya aparecieron en esta sesión de la app (vuelven la próxima vez, salvo que elijas no verlos más). */
-    private static final java.util.Set<String> shownNow = new java.util.HashSet<>();
 
-    static boolean wanted(Context c, String id) { return enabled(c, id) && !shownNow.contains(id); }
-    /** No lo apagaste (ni a todos los tutoriales). */
-    static boolean enabled(Context c, String id) {
-        SharedPreferences p = prefs(c);
-        return !p.getBoolean("tutOff", false) && !p.getBoolean("tutNo_" + id, false);
-    }
+    /** Los tutoriales no se abren solos: siempre disponibles desde el botón «Ayuda» (?). */
+    static boolean wanted(Context c, String id) { return false; }
+    static boolean enabled(Context c, String id) { return false; }
 
-    /** Muestra el tutorial solo si corresponde (no lo apagaste y no apareció todavía en esta sesión). after: al cerrarlo. */
-    static boolean auto(FrameLayout root, String id) { return auto(root, id, null); }
-    static boolean auto(FrameLayout root, String id, Runnable after) {
-        if (root == null || id == null || !wanted(root.getContext(), id) || root.findViewWithTag(TAG) != null || root.findViewWithTag(TAG_HELP) != null) return false;
-        Tut t = find(id);
-        if (t == null) return false;
-        shownNow.add(id);
-        show(root, t, true, after, null);
-        return true;
-    }
+    static boolean auto(FrameLayout root, String id) { return false; }
+    static boolean auto(FrameLayout root, String id, Runnable after) { return false; }
 
-    /**
-     * Un tutorial con un botón para empezar (el Modo Centinela): si lo apagaste, empieza directo sin mostrarlo.
-     */
-    static void orStart(FrameLayout root, String id, String startLabel, Runnable start) {
-        Tut t = find(id);
-        if (t == null || !enabled(root.getContext(), id)) { start.run(); return; }
-        show(root, t, true, null, new Object[]{startLabel, start});
-    }
+    static void orStart(FrameLayout root, String id, String startLabel, Runnable start) { start.run(); }
 
     private static final String TAG = "vrmin-tutorial", TAG_HELP = "vrmin-help";
 
@@ -401,23 +293,6 @@ final class Tutorials {
                 list.addView(r);
             }
         }
-        // Tutoriales automáticos
-        list.addView(Ui.section(c, en ? "Tutorials" : "Tutoriales"));
-        SharedPreferences p = prefs(c);
-        boolean off = p.getBoolean("tutOff", false);
-        LinearLayout tr = Ui.row(c, "bulb", en ? "Show tutorials on their own" : "Mostrar tutoriales solos",
-                off ? (en ? "Off: only here in Help" : "Apagado: solo acá en la Ayuda") : (en ? "On: the first time you reach each place" : "Encendido: la primera vez que llegás a cada lugar"));
-        TextView sw = Ui.pill(c, off ? (en ? "Turn on" : "Encender") : (en ? "Turn off" : "Apagar"));
-        tr.addView(sw);
-        View.OnClickListener tog = v -> {
-            SharedPreferences.Editor e = p.edit().putBoolean("tutOff", !off);
-            if (off) for (Tut t : ALL) e.remove("tutNo_" + t.id);   // al encenderlos de nuevo, vuelven todos
-            e.apply();
-            showHelp(root);
-        };
-        tr.setOnClickListener(tog);
-        sw.setOnClickListener(tog);
-        list.addView(tr);
         MaxScroll sc = new MaxScroll(c, maxH(root));
         sc.addView(list);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
