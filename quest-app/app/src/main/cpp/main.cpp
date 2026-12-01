@@ -1239,6 +1239,20 @@ static std::atomic<float> g_heightM{0.0f};
 static std::atomic<bool> g_heightDirty{true};
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetHeight(JNIEnv *, jclass, jfloat m) { g_heightM = m; g_heightDirty = true; }
+// Playspace Drag (estilo OVR Advanced Settings): 0 = apagado, 1 = stick izquierdo, 2 = stick derecho
+static std::atomic<int> g_spaceDragMode{0};
+static std::atomic<bool> g_spaceDragReset{false};
+static float g_dragOff[3] = {0.f, 0.f, 0.f};   // solo hilo de dibujo
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetSpaceDrag(JNIEnv *, jclass, jint mode) {
+    int m = std::max(0, std::min(2, (int)mode));
+    g_spaceDragMode = m;
+    if (m == 0) g_spaceDragReset = true;
+}
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeResetSpaceDrag(JNIEnv *, jclass) {
+    g_spaceDragReset = true;
+}
 // Moverse por la sala con las manos (puño con el pulgar encima: adelante = teletransporte, a los costados = girar)
 static std::atomic<bool> g_handMove{true};
 // Controles y manos en pausa (para mirar algo y comer o usar el celular sin tocar nada): A+B, X+Y o pulgar con meñique derecho
@@ -4256,6 +4270,74 @@ static void latchFrame(App &app) {
     app.frameSeq++;
 }
 
+static void updateSpaceDrag(App &app, XrTime t) {
+    static bool dragging = false;
+    static int dragH = -1;
+    static float anchorHand[3] = {0, 0, 0};
+    static float startOff[3] = {0, 0, 0};
+    static double pressAt = 0, lastTapAt = 0;
+    static float maxMoved = 0;
+
+    const int mode = g_spaceDragMode.load();
+    if (g_spaceDragReset.exchange(false) || mode == 0) {
+        g_dragOff[0] = g_dragOff[1] = g_dragOff[2] = 0.f;
+        dragging = false; dragH = -1; lastTapAt = 0;
+        if (mode == 0) return;
+    }
+    const int h = mode - 1;   // 0 = izquierdo, 1 = derecho
+    const bool inGame = g_inGameNow && !g_gameMenu.load() && !g_gameHidden.load() && !g_vigia.load();
+    const bool bothSticks = getBool(app, app.aStickClick, 0) && getBool(app, app.aStickClick, 1);
+    const bool down = inGame && !bothSticks && getBool(app, app.aStickClick, h);
+
+    if (down) {
+        XrSpaceLocation g{XR_TYPE_SPACE_LOCATION};
+        xrLocateSpace(app.gripSpace[h], app.space, t, &g);
+        if ((g.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0) {
+            const float hx = g.pose.position.x, hy = g.pose.position.y, hz = g.pose.position.z;
+            if (!dragging || dragH != h) {
+                dragging = true;
+                dragH = h;
+                anchorHand[0] = hx; anchorHand[1] = hy; anchorHand[2] = hz;
+                startOff[0] = g_dragOff[0]; startOff[1] = g_dragOff[1]; startOff[2] = g_dragOff[2];
+                pressAt = nowMs();
+                maxMoved = 0.f;
+            } else {
+                const float dx = hx - anchorHand[0];
+                const float dy = hy - anchorHand[1];
+                const float dz = hz - anchorHand[2];
+                const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (dist > maxMoved) maxMoved = dist;
+                auto clamp50 = [](float v) { return std::max(-50.f, std::min(50.f, v)); };
+                g_dragOff[0] = clamp50(startOff[0] - dx);
+                g_dragOff[1] = clamp50(startOff[1] - dy);
+                g_dragOff[2] = clamp50(startOff[2] - dz);
+            }
+        }
+    } else if (dragging) {
+        dragging = false;
+        dragH = -1;
+        const double now = nowMs();
+        if (!bothSticks && now - pressAt < 280.0 && maxMoved < 0.04f) {
+            if (lastTapAt > 0 && now - lastTapAt < 400.0) {
+                g_dragOff[0] = g_dragOff[1] = g_dragOff[2] = 0.f;
+                lastTapAt = 0;
+                XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};
+                hi.action = app.aHaptic;
+                hi.subactionPath = app.hand[h];
+                XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION};
+                v.duration = 40 * 1000000LL;
+                v.frequency = XR_FREQUENCY_UNSPECIFIED;
+                v.amplitude = 0.45f;
+                xrApplyHapticFeedback(app.session, &hi, (const XrHapticBaseHeader *)&v);
+            } else {
+                lastTapAt = now;
+            }
+        } else {
+            lastTapAt = 0;
+        }
+    }
+}
+
 static void sendPose(App &app, const XrView views[2], XrTime t) {
     uint32_t id = ++app.poseId;
     {
@@ -4274,8 +4356,17 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
     s += head;
     // Modo Centinela: todo pasa al marco del juego (mirando hacia adelante, en el centro)
     const bool vg = g_vigia.load();
+    const bool hasDrag = !vg && (g_dragOff[0] != 0.f || g_dragOff[1] != 0.f || g_dragOff[2] != 0.f);
     XrView vv[2] = {views[0], views[1]};
     if (vg) { vigiaXf(vv[0].pose); vigiaXf(vv[1].pose); views = vv; }
+    else if (hasDrag) {
+        for (int e = 0; e < 2; e++) {
+            vv[e].pose.position.x += g_dragOff[0];
+            vv[e].pose.position.y += g_dragOff[1];
+            vv[e].pose.position.z += g_dragOff[2];
+        }
+        views = vv;
+    }
     for (int e = 0; e < 2; e++) {
         float P[16], V[16];
         projMatrix(views[e].fov, P);
@@ -4322,6 +4413,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
                 if (g_gripPitch[h].load() != 0.f || g_gripRoll[h].load() != 0.f)
                     p.orientation = adjustPose(p.orientation, g_gripPitch[h].load(), g_gripRoll[h].load(), h);
                 if (vg) vigiaXf(p);
+                else if (hasDrag) { p.position.x += g_dragOff[0]; p.position.y += g_dragOff[1]; p.position.z += g_dragOff[2]; }
                 add(p.position.x); add(p.position.y); add(p.position.z);
                 add(p.orientation.x); add(p.orientation.y); add(p.orientation.z); add(p.orientation.w);
             }
@@ -4346,6 +4438,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
                 for (int j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) {
                     XrPosef p = H.lastJl[j].pose;
                     if (vg) vigiaXf(p);
+                    else if (hasDrag) { p.position.x += g_dragOff[0]; p.position.y += g_dragOff[1]; p.position.z += g_dragOff[2]; }
                     if (j) hj += ',';
                     const float v7[7] = {p.position.x, p.position.y, p.position.z, p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
                     for (int k = 0; k < 7; k++) { if (k) hj += ','; appendNum(hj, v7[k]); }
@@ -4416,6 +4509,10 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
             }
             vigiaXf(g.pose); vigiaXf(a.pose);
         }
+        if (hasDrag) {
+            g.pose.position.x += g_dragOff[0]; g.pose.position.y += g_dragOff[1]; g.pose.position.z += g_dragOff[2];
+            a.pose.position.x += g_dragOff[0]; a.pose.position.y += g_dragOff[1]; a.pose.position.z += g_dragOff[2];
+        }
         add(1);
         for (const XrPosef *p : {&g.pose, &a.pose}) {
             add(p->position.x); add(p->position.y); add(p->position.z);
@@ -4423,10 +4520,11 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
         }
         // con el menú del juego abierto, el juego no recibe los botones (solo la posición de los controles)
         const bool blk = g_gameMenu.load() || g_gameHidden.load();
+        const int dragHand = g_spaceDragMode.load() - 1;
         XrVector2f st = blk ? XrVector2f{0, 0} : getVec2(app, app.aStick, h);
         add(blk ? 0.f : getFloat(app, app.aTrigger, h)); add(blk ? 0.f : getFloat(app, app.aSqueeze, h));
         add(st.x); add(st.y);
-        add(!blk && getBool(app, app.aStickClick, h)); add(!blk && getBool(app, app.aA, h)); add(!blk && getBool(app, app.aB, h));
+        add(!blk && h != dragHand && getBool(app, app.aStickClick, h)); add(!blk && getBool(app, app.aA, h)); add(!blk && getBool(app, app.aB, h));
         add(!blk && getBool(app, app.aTrigTouch, h)); add(!blk && getBool(app, app.aStickTouch, h));
         add(!blk && getBool(app, app.aATouch, h)); add(!blk && getBool(app, app.aBTouch, h));
         add(h == 0 ? getBool(app, app.aMenu, h) : 0.f);
@@ -9049,6 +9147,7 @@ static void renderFrame(App &app) {
         app.headFwd[0] = -hm[6]; app.headFwd[1] = -hm[7]; app.headFwd[2] = -hm[8];
     }
     realHandsTrack(app, fs.predictedDisplayTime);
+    updateSpaceDrag(app, fs.predictedDisplayTime);
     if (g_vigia) {   // Modo Centinela: el juego recibe la cabeza virtual (el visor está apoyado)
         XrView fv[2];
         g_vg.headTracked = (vs.viewStateFlags & XR_VIEW_STATE_POSITION_TRACKED_BIT) != 0;
@@ -9067,6 +9166,7 @@ static void renderFrame(App &app) {
     if (showVideo != g_inGameNow) {
         g_inGameNow = showVideo;
         app.gameTransAt = nowMs();
+        if (!showVideo) g_spaceDragReset = true;
         if (!showVideo && g_gameMenu) { g_gameMenu = false; javaBool(g_jGameMenu, false); }
         javaBool(g_jGameState, showVideo);
         sendLog(showVideo ? "Juego VR: la sala se apaga (menú del juego: mantener el botón de menú izquierdo)" : "Juego VR cerrado: vuelve la sala");
@@ -9687,8 +9787,8 @@ static void pollXrEvents(App &app) {
                 g_xrActive = false;
             }
         } else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
-            // recentrado (botón de Meta): medir de nuevo la altura; en el Modo Centinela (visor apoyado) la altura no se
-            // mide (es la elegida) y se recentra el juego hacia donde estás mirando
+            // recentrado (botón de Meta): medir de nuevo la altura y resetear Playspace Drag
+            g_spaceDragReset = true;
             if (g_vigia) { g_vg.needFrame = true; vigiaSay("recentrado"); }
             else { g_heightDirty = true; g_recenterIn = 6; }
         } else if (ev.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {

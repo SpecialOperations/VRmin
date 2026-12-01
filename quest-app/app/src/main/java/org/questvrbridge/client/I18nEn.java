@@ -850,5 +850,10 @@ final class I18nEn {
         m.put("Real usa el piso real del visor (recomendado para VRChat).", "Real uses your headset floor (recommended for VRChat).");
         m.put("Real\nPiso del visor (recomendado)", "Real\nHeadset floor (recommended)");
         m.put("Dejalo en Real para que el modo Sentado / De pie de VRChat y los juegos de sala funcionen bien. Elegí una altura en metros solo para juegos sin modo sentado propio.", "Leave on Real so VRChat's Seated / Standing mode and room-scale games work properly. Pick a height in meters only for games without their own seated mode.");
+        m.put("Arrastre del espacio (Space Drag)", "Playspace drag");
+        m.put("Mantené apretado el stick para moverte en el espacio · doble clic para volver", "Hold the stick click and move your hand to drag · double-click to reset");
+        m.put("Stick izquierdo", "Left stick");
+        m.put("Stick derecho", "Right stick");
+        m.put("Restablecer posición", "Reset position");
     }
 }

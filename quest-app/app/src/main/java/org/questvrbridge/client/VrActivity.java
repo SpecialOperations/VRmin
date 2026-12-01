@@ -58,6 +58,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeSetCrashNote(String note);
     static native void nativeSetHandGestures(boolean on);
     static native void nativeSetHeight(float m);
+    static native void nativeSetSpaceDrag(int mode);
+    static native void nativeResetSpaceDrag();
     static native void nativeSetHandMove(boolean on);
     static native void nativeRecenter();
     static native void nativeSetFrameGen(int mode);
@@ -194,6 +196,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         nativeSetHandGestures(prefs().getBoolean("handGestures", false));
         applyHandAngles();
         nativeSetHeight(MenuUi.effectiveHeight(prefs()));
+        nativeSetSpaceDrag(prefs().getInt("spaceDrag", 0));
         nativeSetVigiaHeight(MenuUi.vigiaHeight(prefs()));
         // Centro óptico de cada ojo (lo usa el foveated encoding): se guarda unos segundos después de entrar
         ui.postDelayed(() -> { try { prefs().edit().putString("fovCenters", nativeFovCenters()).apply(); } catch (Throwable ignored) { } }, 6000);
@@ -201,8 +204,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         applyGestures();
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
-        // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura desde Obelisk FX
-        final int[] lastRemoteRev = {-1, -1, -1, -1};
+        // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura / SpaceDrag desde Obelisk FX
+        final int[] lastRemoteRev = {-1, -1, -1, -1, -1, -1};
         Link.I.addListener(new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
                 if (o != null) {
@@ -234,6 +237,18 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         if (hm <= 0.5f) hm = 0f;
                         prefs().edit().putFloat("playHeightM", hm).apply();
                         setHeight(hm);
+                    }
+                    int sdRev = o.optInt("remoteSpaceDragRev", 0);
+                    if (sdRev > 0 && sdRev != lastRemoteRev[4] && o.has("remoteSpaceDrag") && !o.isNull("remoteSpaceDrag")) {
+                        lastRemoteRev[4] = sdRev;
+                        int sd = Math.max(0, Math.min(2, o.optInt("remoteSpaceDrag", 0)));
+                        prefs().edit().putInt("spaceDrag", sd).apply();
+                        nativeSetSpaceDrag(sd);
+                    }
+                    int sdResetRev = o.optInt("remoteSpaceDragResetRev", 0);
+                    if (sdResetRev > 0 && sdResetRev != lastRemoteRev[5]) {
+                        lastRemoteRev[5] = sdResetRev;
+                        nativeResetSpaceDrag();
                     }
                     AppUpdater.handleState(VrActivity.this, o);
                     // Asistente de calibración de lengua (Obelisk FX): abre el escritorio de la Mac dentro de VR
@@ -482,6 +497,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public boolean vigia() { return vigiaOn; }
             @Override public void vigiaCalibrate() { nativeVigiaCalibrate(); closeGameMenuPanel(true); }
             @Override public void applyHeight() { VrActivity.this.setHeight(MenuUi.effectiveHeight(prefs())); }
+            @Override public void setSpaceDrag(int mode) { nativeSetSpaceDrag(mode); }
+            @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
             @Override public void applyGestures() { VrActivity.this.applyGestures(); }
             @Override public void handCalibrate(java.util.function.IntConsumer done) { VrActivity.this.handCalibrate(done); }
             @Override public void resetHandCal() { prefs().edit().remove("handCal").remove("handCal2").apply(); applyHandAngles(); }
@@ -892,6 +909,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override public void setLaserNoTouch(boolean on) { nativeSetLaserNoTouch(on); }
     @Override public void setHandGestures(boolean on) { nativeSetHandGestures(on); }
     @Override public void setHeight(float m) { nativeSetHeight(m); nativeSetVigiaHeight(MenuUi.vigiaHeight(prefs())); }
+    @Override public void setSpaceDrag(int mode) { nativeSetSpaceDrag(mode); }
+    @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
     @Override public void setHandMove(boolean on) { nativeSetHandMove(on); }
     @Override public void setCableOnly(boolean on) { nativeSetCableOnly(on); }
     /// Gestos de las manos (sala VR y juegos, por mano) → parte nativa

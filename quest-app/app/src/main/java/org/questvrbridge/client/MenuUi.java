@@ -66,6 +66,9 @@ final class MenuUi implements Link.Listener {
         default void setHandGestures(boolean on) { }
         /** Altura en la sala y en los juegos (0 = la real). */
         default void setHeight(float m) { }
+        /** Playspace Drag (0 = apagado, 1 = stick izquierdo, 2 = stick derecho). */
+        default void setSpaceDrag(int mode) { }
+        default void resetSpaceDrag() { }
         default void setCableOnly(boolean on) { }
         default void applyGestures() { }
         default void setHandMove(boolean on) { }
@@ -1532,6 +1535,14 @@ final class MenuUi implements Link.Listener {
                         prefs().edit().putInt("frameGen", i).apply();
                         host.setFrameGen(i);
                         Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                    });
+            option(content, I18n.t("Arrastre del espacio (Space Drag)"), I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"),
+                    new String[]{I18n.t("Apagado"), I18n.t("Stick izquierdo"), I18n.t("Stick derecho")},
+                    Math.max(0, Math.min(2, prefs().getInt("spaceDrag", 0))),
+                    i -> {
+                        prefs().edit().putInt("spaceDrag", i).apply();
+                        host.setSpaceDrag(i);
+                        Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
                     });
             content.addView(Ui.section(ctx, I18n.t("Calidad")));
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));

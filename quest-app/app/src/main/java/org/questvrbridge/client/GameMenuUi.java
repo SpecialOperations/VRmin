@@ -35,6 +35,8 @@ final class GameMenuUi implements Link.Listener {
         default boolean vigia() { return false; }
         default void vigiaCalibrate() { }
         default void applyHeight() { }
+        default void setSpaceDrag(int mode) { }
+        default void resetSpaceDrag() { }
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
@@ -258,6 +260,28 @@ final class GameMenuUi implements Link.Listener {
             TextView hh = Ui.label(ctx, I18n.t("Real usa el piso real del visor (recomendado para VRChat)."), 13, Ui.TEXT2, false);
             hh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
             left.addView(hh);
+        }
+
+        // Playspace Drag (estilo OVR Advanced Settings): mantener apretado el stick elegido para arrastrar el espacio
+        left.addView(Ui.section(ctx, I18n.t("Arrastre del espacio (Space Drag)")));
+        {
+            android.content.SharedPreferences pr = prefs();
+            int sd = Math.max(0, Math.min(2, pr.getInt("spaceDrag", 0)));
+            pills(new String[]{I18n.t("Apagado"), I18n.t("Stick izquierdo"), I18n.t("Stick derecho")}, sd, i -> {
+                pr.edit().putInt("spaceDrag", i).apply();
+                host.setSpaceDrag(i);
+                Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
+            });
+            if (sd != 0) {
+                TextView rst = Ui.pill(ctx, I18n.t("Restablecer posición"));
+                rst.setOnClickListener(v -> host.resetSpaceDrag());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = dp(ctx, 6);
+                left.addView(rst, lp);
+            }
+            TextView sh = Ui.label(ctx, I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"), 13, Ui.TEXT2, false);
+            sh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
+            left.addView(sh);
         }
 
         // Derecha: imagen del juego
