@@ -1653,7 +1653,7 @@ Java_org_questvrbridge_client_VrActivity_nativeExitVR(JNIEnv *, jclass) { g_exit
 // Micrófono del visor: cuando la Mac lo pide (hay un juego abierto y en VRmin Host se eligió el del visor), se graba
 // y se le manda en pedazos de 10 ms: [0x0B] + PCM de 16 bits, 48 kHz, mono. La Mac lo saca por «VRmin Mic».
 // ---------------------------------------------------------------------------
-static std::atomic<bool> g_micWant{false}, g_micAsked{false}, g_micThread{false};
+static std::atomic<bool> g_micWant{false}, g_micAsked{false}, g_micThread{false}, g_xrActive{false};
 static std::atomic<int> g_micAllowed{-1};   // permiso de grabar: -1 sin preguntar, 0 no, 1 sí
 static jmethodID g_jAskMic = nullptr;
 extern "C" JNIEXPORT void JNICALL
@@ -1662,11 +1662,37 @@ static void micLoop() {
     AAudioStream *st = nullptr;
     int rate = 48000;
     bool warned = false;
+    bool sawAudio = false;
+    int silentReads = 0;
+    double lastReopenMs = 0;
     std::vector<int16_t> in(960);
     std::string pkt;
-    auto closeStream = [&]() { if (st) { AAudioStream_requestStop(st); AAudioStream_close(st); st = nullptr; sendLog("Micrófono del visor: apagado"); } };
+    auto closeStream = [&]() {
+        if (st) {
+            AAudioStream_requestStop(st);
+            AAudioStream_close(st);
+            st = nullptr;
+            sawAudio = false;
+            silentReads = 0;
+            sendLog("Micrófono del visor: apagado");
+        }
+    };
+    auto openWithPreset = [&](aaudio_input_preset_t preset) -> AAudioStream * {
+        AAudioStreamBuilder *b = nullptr;
+        if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return nullptr;
+        AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
+        AAudioStreamBuilder_setSampleRate(b, 48000);
+        AAudioStreamBuilder_setChannelCount(b, 1);
+        AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        AAudioStreamBuilder_setInputPreset(b, preset);
+        AAudioStream *out = nullptr;
+        aaudio_result_t r = AAudioStreamBuilder_openStream(b, &out);
+        AAudioStreamBuilder_delete(b);
+        return (r == AAUDIO_OK && out) ? out : nullptr;
+    };
     while (g_running) {
-        if (!g_micWant || g_sock < 0) { closeStream(); usleep(100000); continue; }
+        if (!g_micWant || g_sock < 0 || !g_xrActive) { closeStream(); usleep(100000); continue; }
         if (g_micAllowed != 1) {
             if (!g_micAsked.exchange(true)) {   // (lo pide la parte Java: aparece el permiso en el visor)
                 JNIEnv *e = jenv();
@@ -1677,31 +1703,48 @@ static void micLoop() {
             continue;
         }
         if (!st) {
-            AAudioStreamBuilder *b = nullptr;
-            if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) { usleep(1000000); continue; }
-            AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
-            AAudioStreamBuilder_setSampleRate(b, 48000);
-            AAudioStreamBuilder_setChannelCount(b, 1);
-            AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
-            AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-            AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION);   // (con cancelación de eco)
-            aaudio_result_t r = AAudioStreamBuilder_openStream(b, &st);
-            AAudioStreamBuilder_delete(b);
-            if (r != AAUDIO_OK || !st) {
-                st = nullptr;
-                if (!warned) { warned = true; sendLog("Micrófono del visor: no se pudo abrir (%d)", (int)r); }
+            // Prefer UNPROCESSED on Quest/Horizon OS: VOICE_COMMUNICATION attaches Oculus Stub AEC/NS
+            // preprocessors that can get permanently HAL-muted (Frames muted == Frames read) when sharing
+            // the mic with Horizon OS's system UNPROCESSED listener; macOS/VRChat already run AEC/NS.
+            const char *presetName = "unprocessed";
+            st = openWithPreset(AAUDIO_INPUT_PRESET_UNPROCESSED);
+            if (!st) { presetName = "generic"; st = openWithPreset(AAUDIO_INPUT_PRESET_GENERIC); }
+            if (!st) { presetName = "voice_comm"; st = openWithPreset(AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION); }
+            if (!st) {
+                if (!warned) { warned = true; sendLog("Micrófono del visor: no se pudo abrir"); }
                 usleep(2000000);
                 continue;
             }
             rate = AAudioStream_getSampleRate(st);
             AAudioStream_requestStart(st);
-            sendLog("Micrófono del visor: grabando (%d Hz)", rate);
+            sawAudio = false;
+            silentReads = 0;
+            sendLog("Micrófono del visor: grabando (%d Hz, %s)", rate, presetName);
+        }
+        aaudio_stream_state_t state = AAudioStream_getState(st);
+        if (state == AAUDIO_STREAM_STATE_DISCONNECTED || state == AAUDIO_STREAM_STATE_CLOSING || state == AAUDIO_STREAM_STATE_CLOSED) {
+            closeStream();
+            usleep(200000);
+            continue;
         }
         const int want = std::max(1, rate / 100);   // 10 ms
         if ((int)in.size() < want) in.resize(want);
         aaudio_result_t n = AAudioStream_read(st, in.data(), want, 200000000LL);
         if (n < 0) { closeStream(); continue; }
         if (n == 0) continue;
+        int peak = 0;
+        for (int i = 0; i < n; i++) { int a = abs((int)in[i]); if (a > peak) peak = a; }
+        if (peak > 0) {
+            silentReads = 0;
+            if (!sawAudio) { sawAudio = true; sendLog("Micrófono del visor: señal activa (pico %d)", peak); }
+        } else if (++silentReads >= 600 && nowMs() - lastReopenMs > 10000.0) {
+            // 6 s of pure digital zeros while XR is active -> recover from transient Horizon OS HAL mute
+            lastReopenMs = nowMs();
+            sendLog("Micrófono del visor: silencio digital continuo, reabriendo");
+            closeStream();
+            usleep(150000);
+            continue;
+        }
         pkt.assign(1, (char)0x0B);
         if (rate == 48000) pkt.append((const char *)in.data(), (size_t)n * 2);
         else {   // (otra frecuencia: se pasa a 48 kHz, lineal)
@@ -9625,6 +9668,7 @@ static void pollXrEvents(App &app) {
                 bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 XRCHK(xrBeginSession(app.session, &bi));
                 app.sessionRunning = true;
+                g_xrActive = true;
                 // Manos y controles a la vez (ver tus manos mientras sostenés los controles)
                 if (false && app.hasSimul) {   // (o manos o controles: sin las dos cosas a la vez)
                     PFN_simulResume resume = nullptr;
@@ -9637,8 +9681,10 @@ static void pollXrEvents(App &app) {
             } else if (sc->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(app.session);
                 app.sessionRunning = false;
+                g_xrActive = false;
             } else if (sc->state == XR_SESSION_STATE_EXITING || sc->state == XR_SESSION_STATE_LOSS_PENDING) {
                 app.exitRequested = true;
+                g_xrActive = false;
             }
         } else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             // recentrado (botón de Meta): medir de nuevo la altura; en el Modo Centinela (visor apoyado) la altura no se

@@ -55,7 +55,7 @@ final class GameMenuUi implements Link.Listener {
     private final LinearLayout left, right, head;
     private boolean showGestures = false;
     // Imagen del juego (se guarda en la Mac): lo elegido acá hasta tocar «Aplicar»
-    private static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200};
+    private static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 90, 120}, MBPSS = {40, 70, 100, 150, 200, 300, 400, 500};
     private int selEye = -1, selFps = -1, selMbps = -1, selFov = 0, selFovC = 1;
     private boolean showDetail = false, applied = false;
     private int custEye = -1, custFps = -1, custMbps = -1;   // lo último personalizado
@@ -561,8 +561,8 @@ final class GameMenuUi implements Link.Listener {
                     new String[]{"1024", "1280", "1440", "1536", "1832", "2048", "2304", "2560"}, selEye, i -> { selEye = i; applied = false; });
             pills(I18n.t("Fluidez"), I18n.t("Cuadros por segundo del visor"),
                     new String[]{"72 Hz", "90 Hz", "120 Hz"}, selFps, i -> { selFps = i; applied = false; });
-            pills(I18n.t("Calidad de imagen"), I18n.t("Más = menos manchas, pide más al Wi-Fi"),
-                    new String[]{"40", "70", "100", "150", "200 Mbps"}, selMbps, i -> { selMbps = i; applied = false; });
+            pills(I18n.t("Calidad de imagen"), I18n.t("Mbps · >200 Mbps requiere H.264 o cable USB-C"),
+                    new String[]{"40", "70", "100", "150", "200", "300", "400", "500"}, selMbps, i -> { selMbps = i; applied = false; });
         }
         // Foveated encoding: el borde de cada ojo va más chico (menos demora, más nitidez en el centro)
         pills(I18n.t("Foveated encoding"), I18n.t("Borde más liviano: menos demora y un centro más nítido"),
@@ -607,20 +607,24 @@ final class GameMenuUi implements Link.Listener {
         box.setBackground(Ui.hoverable(ctx, Ui.FILL, 20, false));
         box.addView(Ui.label(ctx, title, 16, Ui.TEXT, true));
         if (hint != null) box.addView(Ui.label(ctx, hint, 13, Ui.TEXT2, false));
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(ctx, 10), 0, 0);
-        for (int i = 0; i < names.length; i++) {
-            final int m = i;
-            TextView b = i == cur ? Ui.primary(ctx, names[i]) : Ui.pill(ctx, names[i]);
-            b.setTextSize(14);
-            b.setGravity(Gravity.CENTER);
-            b.setOnClickListener(v -> { pick.accept(m); drawnKey = ""; render(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = dp(ctx, 8);
-            row.addView(b, lp);
+        int perRow = names.length > 5 ? 4 : names.length;
+        for (int start = 0; start < names.length; start += perRow) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(ctx, start == 0 ? 10 : 8), 0, 0);
+            int end = Math.min(names.length, start + perRow);
+            for (int i = start; i < end; i++) {
+                final int m = i;
+                TextView b = i == cur ? Ui.primary(ctx, names[i]) : Ui.pill(ctx, names[i]);
+                b.setTextSize(14);
+                b.setGravity(Gravity.CENTER);
+                b.setOnClickListener(v -> { pick.accept(m); drawnKey = ""; render(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i > start) lp.leftMargin = dp(ctx, 8);
+                row.addView(b, lp);
+            }
+            box.addView(row);
         }
-        box.addView(row);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = dp(ctx, 8);
         right.addView(box, blp);

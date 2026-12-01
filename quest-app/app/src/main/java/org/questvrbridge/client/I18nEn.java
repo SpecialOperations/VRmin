@@ -267,6 +267,7 @@ final class I18nEn {
         m.put("Cada ventana tiene además su propio botón 3D en su barra", "Each window also has its own 3D button on its bar");
         m.put("Cada ventana tiene su propio botón 3D en su barra (tocalo para elegir el modo; mantenelo apretado para la intensidad).", "Each window has its own 3D button on its bar (tap it to pick the mode; hold it to adjust the strength).");
         m.put("Calidad de imagen", "Image quality");
+        m.put("Mbps · >200 Mbps requiere H.264 o cable USB-C", "Mbps · >200 Mbps requires H.264 or USB-C");
         m.put("Calidez", "Warmth");
         m.put("Celular", "Phone");
         m.put("Cine\nCálido", "Cinema\nWarm");
