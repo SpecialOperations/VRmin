@@ -18,11 +18,14 @@ Free and open source · Apple Silicon Mac + Meta Quest + Steam · Windows and Li
 > **Obelisk FX Companion Fork:** This fork ([SpecialOperations/VRmin](https://github.com/SpecialOperations/VRmin)) is based on **VRmin by thevermin** ([github.com/thevermin/vrmin](https://github.com/thevermin/vrmin), GNU GPL v3.0) and pairs directly with **[Obelisk FX](https://github.com/SpecialOperations/Obelisk)** on Apple Silicon Macs (including Easy Anti-Cheat PCVR titles like VRChat via Voile's Linux Engine).
 >
 > **Additions in this fork (`*-obelisk` releases):**
+> - **OVR Advanced Settings–Style Playspace Drag:** Hold your chosen thumbstick click (`Left Stick` or `Right Stick`) and move your hand to drag your playspace; quick double-click (with haptic feedback) or hold Meta recenter to reset. Syncs live with Obelisk FX.
+> - **Real Headset Floor & Native VRChat Standing / Seated Play:** Defaults to your real Quest Guardian floor height (`Floor & play height = Real`) so VRChat's Standing and Seated Play modes switch cleanly out of the box, with optional seated height boosts (`1.60–1.90 m`) for games without Seated Play.
+> - **Quest Pro / Quest Headset Microphone Fix:** Switches AAudio capture to `UNPROCESSED` (bypassing Quest Pro's muted `VOICE_COMMUNICATION` stub) with stuck-zero auto-recovery and automatic `VRmin Mic` routing in VR games via Obelisk FX.
+> - **In-VR Floating Mac Desktop & Locked 90 FPS Fix:** Caps VR hardware decoder `operating-rate` to prevent Qualcomm Venus `HW_OVERLOAD`, unlocking simultaneous VR game + floating Mac Desktop decoding with dramatically lower CPU/GPU frame time and locked 90 FPS.
+> - **1:1 Live Settings Sync with Obelisk FX:** Streamlined settings and in-game menus synchronized bidirectionally with Obelisk FX (presets, resolution, refresh rate, HEVC/H.264 codec, bitrates up to 500 Mbps, audio, Quest mic, frame generation, performance HUD, USB-C cable-only, floor/play height, and Playspace Drag).
 > - **Native 26-Joint Skeletal Hand Tracking (`XR_EXT_hand_tracking`):** Streams all 26 hand joints directly to Obelisk FX / VRChat with per-hand Touch Pro / Touch controller arbitration (set your controllers down to seamlessly switch to bare hands).
-> - **Meta Quest Pro Eye & Face Tracking:** Full eye gaze and facial expression streaming for VRChat OSC (`VRCFaceTracking`).
-> - **In-App Wi-Fi Self-Updater:** Reports installed version and headset model to Obelisk FX, downloads APK updates over Wi-Fi with live progress and Horizon OS native installer prompts (plus opt-in silent `su` install on rooted headsets).
-> - **High-Bitrate H.264 Presets:** Added **300 Mbps**, **400 Mbps**, and **500 Mbps** bitrate presets in the in-headset streaming menu.
-> - **Native Panel Mode & 90 FPS VR Game Mode** tuned for low-latency VRChat sessions.
+> - **Meta Quest Pro Eye & Face Tracking:** Full eye gaze and 70-expression facial tracking for VRChat OSC (`VRCFaceTracking`), including live background passthrough during Obelisk FX's 6-step tongue calibration wizard.
+> - **In-App Wi-Fi Self-Updater & USB-C Auto-Upgrade:** Reports installed version and headset model to Obelisk FX, prefers USB-C automatically when plugged in, and downloads APK updates over Wi-Fi with live progress and Horizon OS native installer prompts (plus opt-in silent `su` install on rooted headsets).
 
 > [!NOTE]
 > **Yes, VRmin is vibe-coded.** It was built by describing what I wanted to an AI (Claude) and testing every
