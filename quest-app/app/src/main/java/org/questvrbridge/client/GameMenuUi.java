@@ -237,28 +237,25 @@ final class GameMenuUi implements Link.Listener {
                     Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
                 });
 
-        // Tu altura (la misma que en Ajustes de la sala): se aplica al instante
-        left.addView(Ui.section(ctx, I18n.t("Tu altura")));
+        // Piso y altura de juego (sincronizado con Obelisk FX): Real = piso del visor; metros = elevar sentado
+        left.addView(Ui.section(ctx, I18n.t("Piso y altura de juego")));
         {
             android.content.SharedPreferences pr = prefs();
-            boolean standing = pr.getInt("posture", pr.getFloat("heightM", 1.75f) <= 0.5f ? 1 : 0) == 1;
-            boolean real = standing && pr.getBoolean("standReal", true);
-            float cur = pr.getFloat("heightM", 1.75f);
-            pills(new String[]{I18n.t("Sentado"), I18n.t("De pie")}, standing ? 1 : 0,
-                    i -> { pr.edit().putInt("posture", i).apply(); host.applyHeight(); });
-            String[] names = new String[MenuUi.HEIGHTS.length + (standing ? 1 : 0)];
-            int off = standing ? 1 : 0, sel = real ? 0 : -1;
-            if (standing) names[0] = I18n.t("Real");
+            float cur = MenuUi.effectiveHeight(pr);
+            String[] names = new String[MenuUi.HEIGHTS.length + 1];
+            names[0] = I18n.t("Real");
+            int sel = 0;
             for (int i = 0; i < MenuUi.HEIGHTS.length; i++) {
-                names[i + off] = String.format(java.util.Locale.US, "%.2f", MenuUi.HEIGHTS[i]);
-                if (!real && Math.abs(MenuUi.HEIGHTS[i] - cur) < 0.01f) sel = i + off;
+                names[i + 1] = String.format(java.util.Locale.US, "%.2f", MenuUi.HEIGHTS[i]);
+                if (cur > 0.5f && Math.abs(MenuUi.HEIGHTS[i] - cur) < 0.01f) sel = i + 1;
             }
             pills(names, sel, i -> {
-                if (i < off) pr.edit().putBoolean("standReal", true).apply();
-                else pr.edit().putFloat("heightM", MenuUi.HEIGHTS[i - off]).putBoolean("standReal", false).apply();
+                float hm = i == 0 ? 0f : MenuUi.HEIGHTS[i - 1];
+                pr.edit().putFloat("playHeightM", hm).apply();
                 host.applyHeight();
+                MenuUi.sendHeightPref(hm);
             });
-            TextView hh = Ui.label(ctx, I18n.t("Metros."), 13, Ui.TEXT2, false);
+            TextView hh = Ui.label(ctx, I18n.t("Real usa el piso real del visor (recomendado para VRChat)."), 13, Ui.TEXT2, false);
             hh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
             left.addView(hh);
         }

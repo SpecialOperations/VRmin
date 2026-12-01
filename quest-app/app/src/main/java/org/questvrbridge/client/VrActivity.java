@@ -201,8 +201,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         applyGestures();
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
-        // Teclado + sincronización remota de HUD / FrameGen / CableOnly desde Obelisk FX
-        final int[] lastRemoteRev = {-1, -1, -1};
+        // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura desde Obelisk FX
+        final int[] lastRemoteRev = {-1, -1, -1, -1};
         Link.I.addListener(new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
                 if (o != null) {
@@ -226,6 +226,14 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         boolean on = o.optBoolean("remoteCableOnly", false);
                         prefs().edit().putBoolean("cableOnly", on).apply();
                         nativeSetCableOnly(on);
+                    }
+                    int hRev = o.optInt("remoteHeightRev", 0);
+                    if (hRev > 0 && hRev != lastRemoteRev[3] && o.has("remoteHeight") && !o.isNull("remoteHeight")) {
+                        lastRemoteRev[3] = hRev;
+                        float hm = (float) o.optDouble("remoteHeight", 0.0);
+                        if (hm <= 0.5f) hm = 0f;
+                        prefs().edit().putFloat("playHeightM", hm).apply();
+                        setHeight(hm);
                     }
                     AppUpdater.handleState(VrActivity.this, o);
                     // Asistente de calibración de lengua (Obelisk FX): abre el escritorio de la Mac dentro de VR

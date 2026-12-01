@@ -1235,7 +1235,7 @@ Java_org_questvrbridge_client_VrActivity_nativeSetGameHidden(JNIEnv *, jclass, j
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetHandGestures(JNIEnv *, jclass, jboolean on) { g_handGestures = on; }
 // Altura en la sala y en los juegos (0 = la real del visor). Se mide al elegirla y al recentrar.
-static std::atomic<float> g_heightM{1.75f};
+static std::atomic<float> g_heightM{0.0f};
 static std::atomic<bool> g_heightDirty{true};
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetHeight(JNIEnv *, jclass, jfloat m) { g_heightM = m; g_heightDirty = true; }

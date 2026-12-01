@@ -844,5 +844,11 @@ final class I18nEn {
         m.put("RTX 3060 a 4060, RX 6600 a 7700 o parecida", "RTX 3060 to 4060, RX 6600 to 7700 or similar");
         m.put("RTX 4070 o más, RX 7800 o más", "RTX 4070 or better, RX 7800 or better");
         m.put("Más", "More");
+        m.put("Piso y altura de juego", "Floor & play height");
+        m.put("Real (piso del visor)", "Real (headset floor)");
+        m.put("Elevación sentado · ", "Seated boost · ");
+        m.put("Real usa el piso real del visor (recomendado para VRChat).", "Real uses your headset floor (recommended for VRChat).");
+        m.put("Real\nPiso del visor (recomendado)", "Real\nHeadset floor (recommended)");
+        m.put("Dejalo en Real para que el modo Sentado / De pie de VRChat y los juegos de sala funcionen bien. Elegí una altura en metros solo para juegos sin modo sentado propio.", "Leave on Real so VRChat's Seated / Standing mode and room-scale games work properly. Pick a height in meters only for games without their own seated mode.");
     }
 }

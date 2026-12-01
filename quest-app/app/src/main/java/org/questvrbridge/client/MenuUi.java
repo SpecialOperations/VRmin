@@ -1461,18 +1461,19 @@ final class MenuUi implements Link.Listener {
     private int custEye = -1, custFps = -1, custMbps = -1;   // lo último personalizado (calidad general)   // «Personalizado» elegido (aunque coincida con uno)
 
     private static final float[] SEATED_HEIGHTS = {1.60f, 1.70f, 1.75f, 1.80f, 1.90f};
-    /// Altura que se aplica: sentado = la elegida; de pie = la real (0) o la elegida
+    /// Altura que se aplica: 0 = piso real del visor (por defecto, para que el modo Sentado/De pie de VRChat funcione);
+    /// >0.5 = elevar la vista sentado hasta esa altura (para juegos sin modo sentado propio).
     float effectiveHeight() { return effectiveHeight(prefs()); }
     static float effectiveHeight(android.content.SharedPreferences pr) {
-        float h = pr.getFloat("heightM", 1.75f);
-        if (h <= 0.5f) h = 1.75f;
-        boolean standing = pr.getInt("posture", pr.getFloat("heightM", 1.75f) <= 0.5f ? 1 : 0) == 1;
-        if (standing) return pr.getBoolean("standReal", true) ? 0f : h;
-        return h;
+        float h = pr.getFloat("playHeightM", 0f);
+        return h > 0.5f ? h : 0f;
     }
-    /// Altura de la cabeza en el Modo Centinela (la elegida; 1,75 m si no se eligió ninguna)
+    static void sendHeightPref(float hm) {
+        Link.I.send("{\"type\":\"pref\",\"height\":" + String.format(java.util.Locale.US, "%.2f", hm > 0.5f ? hm : 0f) + "}");
+    }
+    /// Altura de la cabeza en el Modo Centinela (la elegida; 1,75 m si está en Real)
     static float vigiaHeight(android.content.SharedPreferences pr) {
-        float h = pr.getFloat("heightM", 1.75f);
+        float h = pr.getFloat("playHeightM", 0f);
         return h <= 0.5f ? 1.75f : h;
     }
     static final float[] HEIGHTS = {1.60f, 1.70f, 1.75f, 1.80f, 1.90f};
@@ -1495,12 +1496,15 @@ final class MenuUi implements Link.Listener {
         if (online) {   // (los de los juegos vienen de la Mac: sincronizar cada vez que cambian en Obelisk FX)
             initQuality(cfg);
         }
-        if (setPage != null && !host.inVR() && (setPage.equals("image") || setPage.equals("hands") || setPage.equals("laser") || setPage.equals("3d") || setPage.equals("height") || setPage.equals("move"))) setPage = null;
+        if (setPage != null && !host.inVR() && (setPage.equals("image") || setPage.equals("hands") || setPage.equals("laser") || setPage.equals("3d") || setPage.equals("move"))) setPage = null;
 
         if (setPage == null) {
             header(I18n.t("Ajustes"), I18n.t("Sincronizados con Obelisk FX."));
             content.addView(Ui.section(ctx, I18n.t("General")));
             navRow("lang", "globe", I18n.english() ? "Language" : "Idioma", I18n.english() ? "English" : "Español");
+            float effH = effectiveHeight();
+            navRow("height", "sliders", I18n.t("Piso y altura de juego"),
+                    effH <= 0.5f ? I18n.t("Real (piso del visor)") : I18n.t("Elevación sentado · ") + heightName(effH));
             toggle(content, null, I18n.t("Solo por cable USB-C"), I18n.t("Los juegos y las pantallas van siempre por el cable (sin Wi-Fi). Sin cable no se conecta."),
                     prefs().getBoolean("cableOnly", false), on -> {
                         prefs().edit().putBoolean("cableOnly", on).apply();
@@ -1620,30 +1624,23 @@ final class MenuUi implements Link.Listener {
             }
 
             case "height": {
-                pageHeader(I18n.t("Tu altura"), I18n.t("Para la sala y los juegos."));
+                pageHeader(I18n.t("Piso y altura de juego"), I18n.t("Real usa el piso real del visor (recomendado para VRChat)."));
                 android.content.SharedPreferences pr = prefs();
-                boolean standing = pr.getInt("posture", pr.getFloat("heightM", 1.75f) <= 0.5f ? 1 : 0) == 1;
-                choice(content, I18n.t("Cómo jugás"), null, new String[]{I18n.t("Sentado\nVRmin te pone a la altura de abajo, como si estuvieras de pie"),
-                                I18n.t("De pie\nTu altura real (la que mide el visor)")}, standing ? 1 : 0,
-                        i -> { pr.edit().putInt("posture", i).apply(); host.setHeight(effectiveHeight()); }, true);
-                {
-                    float cur = pr.getFloat("heightM", 1.75f);
-                    if (cur <= 0.5f) cur = 1.75f;
-                    boolean real = standing && pr.getBoolean("standReal", true);
-                    int off = standing ? 1 : 0;   // de pie: la primera opción es «Real»
-                    int sel = real ? 0 : off;
-                    for (int i = 0; i < SEATED_HEIGHTS.length; i++) if (!real && Math.abs(SEATED_HEIGHTS[i] - cur) < 0.01f) sel = i + off;
-                    String[] names = new String[SEATED_HEIGHTS.length + off];
-                    if (standing) names[0] = I18n.t("Real\nLa que mide el visor");
-                    for (int i = 0; i < SEATED_HEIGHTS.length; i++) names[i + off] = heightName(SEATED_HEIGHTS[i]);
-                    choice(content, I18n.t("Altura"), null, names, sel, i -> {
-                        if (i < off) pr.edit().putBoolean("standReal", true).apply();
-                        else pr.edit().putFloat("heightM", SEATED_HEIGHTS[i - off]).putBoolean("standReal", false).apply();
-                        host.setHeight(effectiveHeight());
-                    }, true);
-                    note(content, standing ? I18n.t("Con una altura elegida, el juego te pone a esa altura aunque midas distinto. Se mide en la posición en que estás al elegirla; si cambiás, mantené apretado el botón de Meta (recentrar).")
-                                           : I18n.t("Se mide sentado, en la posición en que estás al elegirla. Si te acomodás distinto, mantené apretado el botón de Meta (recentrar) y se vuelve a medir."));
+                float cur = effectiveHeight(pr);
+                int sel = 0;
+                String[] names = new String[SEATED_HEIGHTS.length + 1];
+                names[0] = I18n.t("Real\nPiso del visor (recomendado)");
+                for (int i = 0; i < SEATED_HEIGHTS.length; i++) {
+                    names[i + 1] = heightName(SEATED_HEIGHTS[i]);
+                    if (cur > 0.5f && Math.abs(SEATED_HEIGHTS[i] - cur) < 0.01f) sel = i + 1;
                 }
+                choice(content, I18n.t("Altura"), null, names, sel, i -> {
+                    float hm = i == 0 ? 0f : SEATED_HEIGHTS[i - 1];
+                    pr.edit().putFloat("playHeightM", hm).apply();
+                    host.setHeight(hm);
+                    sendHeightPref(hm);
+                }, true);
+                note(content, I18n.t("Dejalo en Real para que el modo Sentado / De pie de VRChat y los juegos de sala funcionen bien. Elegí una altura en metros solo para juegos sin modo sentado propio."));
                 break;
             }
 
