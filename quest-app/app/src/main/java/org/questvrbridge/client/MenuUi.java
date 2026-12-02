@@ -1339,9 +1339,22 @@ final class MenuUi implements Link.Listener {
     }
 
     // Opciones (lo que se guarda y cómo se muestra — sincronizadas 1:1 con Obelisk FX)
-    static final int[] EYES = {1024, 1280, 1440, 1536, 1832, 2048, 2304, 2560}, FPSS = {72, 80, 90, 120}, MBPSS = {40, 60, 100, 150, 200, 300, 400, 500};
-    private static final String[] EYE_NAMES = {"1024\nNormal", "1280\nAlta", "1440\nEquilibrada", "1536\nMuy alta", "1832\nNativa Quest Pro", "2048\nPara Macs Pro o Max",
-            "2304\nPara Macs Max o Ultra · con HEVC", "2560\nPara Macs Ultra · con HEVC"};
+    static final int[] EYES = {1024, 1280, 1440, 1440, 1536, 1800, 1832, 2048, 2064, 2304, 2560};
+    static final int[] EYE_HS = {1024, 1280, 1440, 1600, 1536, 1920, 1920, 2048, 2208, 2304, 2560};
+    static final int[] FPSS = {72, 80, 90, 120}, MBPSS = {40, 60, 100, 150, 200, 300, 400, 500};
+    static final String[] EYE_SHORT = {"1024", "1280", "1440", "1440×1600", "1536", "1800×1920", "1832×1920", "2048", "2064×2208", "2304", "2560"};
+    private static final String[] EYE_NAMES = {"1024×1024\nNormal", "1280×1280\nAlta", "1440×1440\nEquilibrada", "1440×1600\nNativa Quest",
+            "1536×1536\nMuy alta", "1800×1920\nNativa Quest Pro", "1832×1920\nNativa Quest 2 / 3S", "2048×2048\nPara Macs Pro o Max",
+            "2064×2208\nNativa Quest 3", "2304×2304\nPara Macs Max o Ultra", "2560×2560\nPara Macs Ultra"};
+    static int indexOfEye(int w, int h) {
+        if (h <= 0) h = w;
+        int best = 0, bestD = Integer.MAX_VALUE;
+        for (int i = 0; i < EYES.length; i++) {
+            int d = Math.abs(EYES[i] - w) + Math.abs(EYE_HS[i] - h);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
     private static final String[] MBPS_NAMES = {"40 Mbps\nMuy baja", "60 Mbps\nBaja", "100 Mbps\nMedia", "150 Mbps\nAlta", "200 Mbps\nMáxima HEVC",
             "300 Mbps\nH.264 · Wi-Fi 6E o cable", "400 Mbps\nH.264 · mejor por cable", "500 Mbps\nH.264 máxima · por cable"};
     static final String[] CODECS = {"hevc", "h264"};
@@ -1404,7 +1417,7 @@ final class MenuUi implements Link.Listener {
     private int selFov = -1, selFovC = -1, selCodec = -1;
     private static final String[] MODE_NAMES = {"Apagado", "IA", "Lado a lado (SBS)", "Arriba/abajo"};
     /// Ajustes de calidad predeterminados (los mismos que en Obelisk FX): posiciones en EYES, FPSS y MBPSS
-    static final int[][] PRESETS = {{0, 0, 1}, {2, 2, 2}, {4, 2, 3}, {5, 2, 4}};
+    static final int[][] PRESETS = {{0, 0, 1}, {2, 2, 2}, {6, 2, 3}, {7, 2, 4}};
     static final String[] PRESET_NAMES = {"Bajo", "Medio", "Alto", "Ultra"};
     static final String[] PRESET_FOR = {"MacBook Air con M1, o si el Wi-Fi es lento", "MacBook Air, Mac mini e iMac (M1 a M4)",
             "MacBook Pro y Mac mini con chip Pro", "Chip Max o Ultra (MacBook Pro, Mac Studio)"};
@@ -1857,13 +1870,14 @@ final class MenuUi implements Link.Listener {
                     selCodec = i;
                     if (i == 0 && MBPSS[selMbps] > 200) selMbps = indexOf(MBPSS, 200);
                 });
-        boolean changed = EYES[selEye] != cfg.optInt("eye") || FPSS[selFps] != cfg.optInt("fps") || MBPSS[selMbps] != cfg.optInt("mbps")
+        boolean changed = EYES[selEye] != cfg.optInt("eye") || EYE_HS[selEye] != cfg.optInt("eyeH", cfg.optInt("eye"))
+                || FPSS[selFps] != cfg.optInt("fps") || MBPSS[selMbps] != cfg.optInt("mbps")
                 || !AUDIOS[selAudio].equals(cfg.optString("audio", "quest")) || !CODECS[selCodec].equals(cfg.optString("codec", "hevc"))
                 || selFov != fovLevel(cfg) || (selFov > 0 && selFovC != fovSize(cfg));
         TextView apply = changed ? Ui.primary(ctx, I18n.t("Aplicar cambios")) : Ui.pill(ctx, I18n.t("Aplicado"));
         apply.setEnabled(changed);
         apply.setAlpha(changed ? 1f : 0.6f);
-        apply.setOnClickListener(v -> Link.I.send("{\"type\":\"settings\",\"eye\":" + EYES[selEye] + ",\"fps\":" + FPSS[selFps]
+        apply.setOnClickListener(v -> Link.I.send("{\"type\":\"settings\",\"eye\":" + EYES[selEye] + ",\"eyeH\":" + EYE_HS[selEye] + ",\"fps\":" + FPSS[selFps]
                 + ",\"mbps\":" + MBPSS[selMbps] + ",\"audio\":\"" + AUDIOS[selAudio] + "\",\"codec\":\"" + CODECS[selCodec]
                 + "\",\"fov\":\"" + fovString(ctx, selFov, selFovC) + "\"}"));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1898,13 +1912,14 @@ final class MenuUi implements Link.Listener {
     private String lastMacCfgKey = "";
     /// Lo elegido en la calidad de los juegos se sincroniza en vivo con la Mac (Obelisk FX)
     private void initQuality(JSONObject cfg) {
-        String sig = cfg.optInt("eye", 1024) + "|" + cfg.optInt("fps", 90) + "|" + cfg.optInt("mbps", 70)
+        int cw = cfg.optInt("eye", 1832), ch = cfg.optInt("eyeH", cw);
+        String sig = cw + "x" + ch + "|" + cfg.optInt("fps", 90) + "|" + cfg.optInt("mbps", 150)
                 + "|" + cfg.optString("audio", "quest") + "|" + cfg.optString("fov", "0") + "|" + cfg.optString("codec", "hevc");
         if (selEye < 0 || !sig.equals(lastMacCfgKey)) {
             lastMacCfgKey = sig;
-            selEye = indexOf(EYES, cfg.optInt("eye", 1024));
+            selEye = indexOfEye(cw, ch);
             selFps = indexOf(FPSS, cfg.optInt("fps", 90));
-            selMbps = indexOf(MBPSS, cfg.optInt("mbps", 70));
+            selMbps = indexOf(MBPSS, cfg.optInt("mbps", 150));
             String a = cfg.optString("audio", "quest"); selAudio = a.equals("mac") ? 1 : a.equals("both") ? 2 : 0;
             selFov = fovLevel(cfg); selFovC = fovSize(cfg);
             selCodec = cfg.optString("codec", "hevc").equals("h264") ? 1 : 0;
@@ -1956,8 +1971,10 @@ final class MenuUi implements Link.Listener {
             JSONObject q = v == null ? new JSONObject() : v;
             JSONObject o = own == null ? null : own.optJSONObject(key);
             boolean hasQ = o != null && (o.has("eye") || o.has("fps") || o.has("mbps"));
-            int ge = indexOf(EYES, q.optInt("eye", cfg.optInt("eye", 1024))), gf = indexOf(FPSS, q.optInt("fps", cfg.optInt("fps", 90))),
-                    gm = indexOf(MBPSS, q.optInt("mbps", cfg.optInt("mbps", 70)));
+            int qw = q.optInt("eye", cfg.optInt("eye", 1832));
+            int qh = q.optInt("eyeH", cfg.optInt("eyeH", qw));
+            int ge = indexOfEye(qw, qh), gf = indexOf(FPSS, q.optInt("fps", cfg.optInt("fps", 90))),
+                    gm = indexOf(MBPSS, q.optInt("mbps", cfg.optInt("mbps", 150)));
             int fl = q.has("fov") ? fovLevel(q) : fovLevel(cfg), fs = q.has("fov") ? fovSize(q) : fovSize(cfg);
             int gp = presetOf(ge, gf, gm);
             int gsel = !hasQ && !qCustom ? 0 : qCustom || gp < 0 ? PRESETS.length + 1 : gp + 1;
@@ -1969,12 +1986,14 @@ final class MenuUi implements Link.Listener {
                 qCustom = i == PRESETS.length + 1;
                 if (i == 0) Link.I.send("{\"type\":\"gamecfg\",\"scope\":\"" + sc + "\",\"eye\":0}");
                 else if (!qCustom) Link.I.send("{\"type\":\"gamecfg\",\"scope\":\"" + sc + "\",\"eye\":" + EYES[PRESETS[i - 1][0]]
+                        + ",\"eyeH\":" + EYE_HS[PRESETS[i - 1][0]]
                         + ",\"fps\":" + FPSS[PRESETS[i - 1][1]] + ",\"mbps\":" + MBPSS[PRESETS[i - 1][2]] + "}");
                 redraw();
             }, true);
             if (gsel == PRESETS.length + 1)
                 qualityDetail(ge, gf, gm, fl, fs,
-                        i -> sendAdv(sc, "eye", String.valueOf(EYES[i])), i -> sendAdv(sc, "fps", String.valueOf(FPSS[i])),
+                        i -> Link.I.send("{\"type\":\"gamecfg\",\"scope\":\"" + sc + "\",\"eye\":" + EYES[i] + ",\"eyeH\":" + EYE_HS[i] + "}"),
+                        i -> sendAdv(sc, "fps", String.valueOf(FPSS[i])),
                         i -> sendAdv(sc, "mbps", String.valueOf(MBPSS[i])),
                         i -> sendAdv(sc, "fov", "\"" + fovString(ctx, i, fs) + "\""), i -> sendAdv(sc, "fov", "\"" + fovString(ctx, fl, i) + "\""));
             note(content, I18n.t("Se guarda al elegir y se usa la próxima vez que abras este juego (la conexión se corta unos segundos al abrirlo)."));

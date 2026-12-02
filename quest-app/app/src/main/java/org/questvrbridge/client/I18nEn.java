@@ -855,5 +855,16 @@ final class I18nEn {
         m.put("Stick izquierdo", "Left stick");
         m.put("Stick derecho", "Right stick");
         m.put("Restablecer posición", "Reset position");
+        m.put("1024×1024\nNormal", "1024×1024\nNormal");
+        m.put("1280×1280\nAlta", "1280×1280\nHigh");
+        m.put("1440×1440\nEquilibrada", "1440×1440\nBalanced");
+        m.put("1440×1600\nNativa Quest", "1440×1600\nQuest Native");
+        m.put("1536×1536\nMuy alta", "1536×1536\nVery high");
+        m.put("1800×1920\nNativa Quest Pro", "1800×1920\nQuest Pro Native");
+        m.put("1832×1920\nNativa Quest 2 / 3S", "1832×1920\nQuest 2 / 3S Native");
+        m.put("2048×2048\nPara Macs Pro o Max", "2048×2048\nFor Pro or Max Macs");
+        m.put("2064×2208\nNativa Quest 3", "2064×2208\nQuest 3 Native");
+        m.put("2304×2304\nPara Macs Max o Ultra", "2304×2304\nFor Max or Ultra Macs");
+        m.put("2560×2560\nPara Macs Ultra", "2560×2560\nFor Ultra Macs");
     }
 }

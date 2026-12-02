@@ -58,7 +58,7 @@ final class GameMenuUi implements Link.Listener {
     private final LinearLayout left, right, head;
     private boolean showGestures = false;
     // Imagen del juego (se guarda en la Mac): sincronizada 1:1 con MenuUi y Obelisk FX
-    private static final int[] EYES = MenuUi.EYES, FPSS = MenuUi.FPSS, MBPSS = MenuUi.MBPSS;
+    private static final int[] EYES = MenuUi.EYES, EYE_HS = MenuUi.EYE_HS, FPSS = MenuUi.FPSS, MBPSS = MenuUi.MBPSS;
     private int selEye = -1, selFps = -1, selMbps = -1, selFov = 0, selFovC = 1, selCodec = 0, selAudio = 0;
     private String lastCfgSig = "";
     private boolean showDetail = false, applied = false;
@@ -558,10 +558,11 @@ final class GameMenuUi implements Link.Listener {
         else qAll = 1;
         JSONObject q = cfg;   // lo que vale ahora para lo elegido: la general o la del juego encima
         if (qAll == 0 && own != null) {
-            try { q = new JSONObject(cfg.toString()); for (String k : new String[]{"eye", "fps", "mbps", "fov"}) if (own.has(k)) q.put(k, own.get(k)); }
+            try { q = new JSONObject(cfg.toString()); for (String k : new String[]{"eye", "eyeH", "fps", "mbps", "fov"}) if (own.has(k)) q.put(k, own.get(k)); }
             catch (Exception ignored) { }
         }
-        int curEye = indexOf(EYES, q.optInt("eye", 1024)), curFps = indexOf(FPSS, q.optInt("fps", 90)), curMbps = indexOf(MBPSS, q.optInt("mbps", 100));
+        int qw = q.optInt("eye", 1832), qh = q.optInt("eyeH", qw);
+        int curEye = MenuUi.indexOfEye(qw, qh), curFps = indexOf(FPSS, q.optInt("fps", 90)), curMbps = indexOf(MBPSS, q.optInt("mbps", 150));
         int curFov = MenuUi.fovLevel(q), curFovC = MenuUi.fovSize(q);
         int curCodec = cfg.optString("codec", "hevc").equals("h264") ? 1 : 0;
         String curAudioStr = cfg.optString("audio", "quest");
@@ -589,7 +590,7 @@ final class GameMenuUi implements Link.Listener {
                 });
         if (showDetail || prof < 0) {
             pills(I18n.t("Nitidez"), I18n.t("Píxeles por ojo · más = la Mac trabaja más") + "\n" + I18n.t("Hay que volver a abrir el juego para que se aplique."),
-                    new String[]{"1024", "1280", "1440", "1536", "1832", "2048", "2304", "2560"}, selEye, i -> { selEye = i; applied = false; });
+                    MenuUi.EYE_SHORT, selEye, i -> { selEye = i; applied = false; });
             pills(I18n.t("Fluidez"), I18n.t("Cuadros por segundo del visor"),
                     new String[]{"72 Hz", "80 Hz", "90 Hz", "120 Hz"}, selFps, i -> { selFps = i; applied = false; });
             pills(I18n.t("Calidad de imagen"), I18n.t("Mbps · >200 Mbps requiere H.264 o cable USB-C"),
@@ -624,7 +625,7 @@ final class GameMenuUi implements Link.Listener {
         apply.setEnabled(changed);
         if (!changed) apply.setAlpha(0.6f);
         apply.setOnClickListener(v -> {
-            String vals = "\"eye\":" + EYES[selEye] + ",\"fps\":" + FPSS[selFps] + ",\"mbps\":" + MBPSS[selMbps]
+            String vals = "\"eye\":" + EYES[selEye] + ",\"eyeH\":" + EYE_HS[selEye] + ",\"fps\":" + FPSS[selFps] + ",\"mbps\":" + MBPSS[selMbps]
                     + ",\"fov\":\"" + MenuUi.fovString(ctx, selFov, selFovC) + "\"";
             if (qAll == 1) {
                 vals += ",\"codec\":\"" + MenuUi.CODECS[selCodec] + "\",\"audio\":\"" + MenuUi.AUDIOS[selAudio] + "\"";
