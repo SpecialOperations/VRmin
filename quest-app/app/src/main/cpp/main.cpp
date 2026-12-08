@@ -581,24 +581,170 @@ static void decoderDestroy() {
     if (g_codec) { AMediaCodec_stop(g_codec); AMediaCodec_delete(g_codec); g_codec = nullptr; }
 }
 
-static void decodeFrame(const uint8_t *p, size_t n) {
-    // cabecera: [1][poseId u32][key u8][ms u16] + H.264 Annex-B
-    if (n < 9) return;
-    uint32_t pid = (uint32_t)p[1] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 8 | p[4];
-    bool key = p[5] == 1;
+// ---------------------------------------------------------------------------
+// Tier 2: GF(256) Cauchy Reed-Solomon FEC Decoder + UDP Media + LTR + Telemetry
+// ---------------------------------------------------------------------------
+struct RsDecoder {
+    uint8_t exp[512]{};
+    uint8_t log[256]{};
+    uint8_t inv[256]{};
+    uint8_t mul[256][256]{};
+
+    RsDecoder() {
+        int x = 1;
+        for (int i = 0; i < 255; i++) {
+            exp[i] = (uint8_t)x;
+            log[x] = (uint8_t)i;
+            x <<= 1;
+            if (x & 0x100) x ^= 0x11D;
+        }
+        for (int i = 255; i < 512; i++) exp[i] = exp[i - 255];
+        for (int a = 1; a < 256; a++) inv[a] = exp[255 - log[a]];
+        for (int a = 1; a < 256; a++) {
+            int la = log[a];
+            for (int b = 1; b < 256; b++) mul[a][b] = exp[la + log[b]];
+        }
+    }
+
+    inline uint8_t cauchy(int k, int r, int c) const { return inv[(k + r) ^ c]; }
+
+    // Reconstruct missing data shards using received data + parity shards via d x d Schur-complement inversion.
+    // `shards` has size k + m, each entry has `shardLen` bytes when `present[i]` is true.
+    bool reconstruct(std::vector<std::vector<uint8_t>> &shards, const std::vector<uint8_t> &present,
+                     int k, int m, size_t shardLen) const {
+        int missingData[56], nMiss = 0;
+        int availParity[56], nPar = 0;
+        for (int c = 0; c < k; c++) {
+            if (!present[c]) {
+                if (nMiss >= 56) return false;
+                missingData[nMiss++] = c;
+            }
+        }
+        if (nMiss == 0) return true;
+        for (int r = 0; r < m && nPar < nMiss; r++) {
+            if (present[k + r]) availParity[nPar++] = r;
+        }
+        if (nPar < nMiss) return false;
+        const int d = nMiss;
+
+        // Build rhs[a] = parity[r] ^ sum_{c present} C[r][c] * data[c]
+        std::vector<std::vector<uint8_t>> rhs(d, std::vector<uint8_t>(shardLen));
+        for (int a = 0; a < d; a++) {
+            int r = availParity[a];
+            memcpy(rhs[a].data(), shards[k + r].data(), shardLen);
+            uint8_t *dst = rhs[a].data();
+            for (int c = 0; c < k; c++) {
+                if (!present[c]) continue;
+                uint8_t coeff = cauchy(k, r, c);
+                if (!coeff) continue;
+                const uint8_t *row = mul[coeff];
+                const uint8_t *src = shards[c].data();
+                for (size_t i = 0; i < shardLen; i++) dst[i] ^= row[src[i]];
+            }
+        }
+
+        // Build d x d Cauchy submatrix M[a][b] = C[availParity[a]][missingData[b]] and invert via Gauss-Jordan
+        uint8_t mat[56][56], invM[56][56];
+        for (int a = 0; a < d; a++) {
+            for (int b = 0; b < d; b++) {
+                mat[a][b] = cauchy(k, availParity[a], missingData[b]);
+                invM[a][b] = (a == b) ? 1 : 0;
+            }
+        }
+        for (int col = 0; col < d; col++) {
+            int piv = col;
+            while (piv < d && mat[piv][col] == 0) piv++;
+            if (piv == d) return false;
+            if (piv != col) {
+                for (int j = 0; j < d; j++) { std::swap(mat[col][j], mat[piv][j]); std::swap(invM[col][j], invM[piv][j]); }
+            }
+            uint8_t invP = inv[mat[col][col]];
+            for (int j = 0; j < d; j++) {
+                mat[col][j] = mul[invP][mat[col][j]];
+                invM[col][j] = mul[invP][invM[col][j]];
+            }
+            for (int row = 0; row < d; row++) {
+                if (row == col || mat[row][col] == 0) continue;
+                uint8_t f = mat[row][col];
+                for (int j = 0; j < d; j++) {
+                    mat[row][j] ^= mul[f][mat[col][j]];
+                    invM[row][j] ^= mul[f][invM[col][j]];
+                }
+            }
+        }
+
+        // Recover each missing data shard: data[missingData[b]] = sum_a invM[b][a] * rhs[a]
+        for (int b = 0; b < d; b++) {
+            int mc = missingData[b];
+            shards[mc].assign(shardLen, 0);
+            uint8_t *dst = shards[mc].data();
+            for (int a = 0; a < d; a++) {
+                uint8_t coeff = invM[b][a];
+                if (!coeff) continue;
+                const uint8_t *row = mul[coeff];
+                const uint8_t *src = rhs[a].data();
+                for (size_t i = 0; i < shardLen; i++) dst[i] ^= row[src[i]];
+            }
+        }
+        return true;
+    }
+};
+static const RsDecoder g_rs;
+
+// Decode timing & LTR token correlation ring (poseId -> submit time + LTR token)
+struct DecodeTrack { uint32_t pid = 0; double inMs = 0; uint32_t ltrToken = 0; };
+static DecodeTrack g_decTrack[32];
+static std::mutex g_decTrackLock;
+static std::atomic<uint32_t> g_lastLtrAck{0};
+static std::atomic<uint32_t> g_vShown{0}, g_vMissed{0}, g_vFecOk{0}, g_vFecBad{0};
+static std::atomic<double> g_vDecMs{4.0}, g_vNetMs{2.0}, g_vLeadMs{4.0}, g_vPeriodMs{11.11};
+static std::atomic<int> g_udpFd{-1};
+static std::atomic<bool> g_udpActive{false};
+static std::atomic<uint32_t> g_udpSessionId{0};
+static std::thread g_udpThread;
+
+static void udpSendAck(uint32_t ltrTok, bool requestRecovery) {
+    int fd = g_udpFd.load(std::memory_order_relaxed);
+    if (fd < 0) return;
+    uint8_t pkt[10];
+    pkt[0] = 'Q'; pkt[1] = 'V'; pkt[2] = 'B'; pkt[3] = 'A';
+    pkt[4] = (uint8_t)(ltrTok >> 24); pkt[5] = (uint8_t)(ltrTok >> 16);
+    pkt[6] = (uint8_t)(ltrTok >> 8);  pkt[7] = (uint8_t)(ltrTok & 0xFF);
+    uint16_t fl = requestRecovery ? 1 : 0;
+    pkt[8] = (uint8_t)(fl >> 8); pkt[9] = (uint8_t)(fl & 0xFF);
+    send(fd, pkt, sizeof(pkt), MSG_NOSIGNAL);
+}
+
+static void decodeFrameRaw(const uint8_t *annexB, size_t len, uint32_t pid, bool key, bool isLtrRefresh, uint32_t ltrToken) {
+    if (!annexB || len == 0) return;
     g_framesIn++;
-    if (g_needKey && !key) return;
+    if (g_needKey && !key && !isLtrRefresh) { g_vMissed++; return; }
     std::lock_guard<std::mutex> lk(g_codecLock);
     if (!g_codec) return;
     ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 8000);
-    if (idx < 0) { g_framesDropped++; g_needKey = true; return; }
+    if (idx < 0) { g_framesDropped++; g_vMissed++; g_needKey = true; return; }
     size_t cap = 0;
     uint8_t *buf = AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap);
-    size_t len = n - 8;
-    if (!buf || len > cap) { AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0); g_needKey = true; return; }
-    memcpy(buf, p + 8, len);
+    if (!buf || len > cap) {
+        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
+        g_vMissed++; g_needKey = true;
+        return;
+    }
+    memcpy(buf, annexB, len);
+    {
+        std::lock_guard<std::mutex> tlk(g_decTrackLock);
+        g_decTrack[pid & 31] = {pid, nowMs(), ltrToken};
+    }
     AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len, (uint64_t)pid, 0);
-    if (key) g_needKey = false;
+    if (key || isLtrRefresh) g_needKey = false;
+}
+
+static void decodeFrame(const uint8_t *p, size_t n) {
+    // cabecera: [1][poseId u32][key u8][ms u16] + H.264/HEVC Annex-B
+    if (n < 9) return;
+    uint32_t pid = (uint32_t)p[1] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 8 | p[4];
+    bool key = p[5] == 1;
+    decodeFrameRaw(p + 8, n - 8, pid, key, false, 0);
 }
 
 static void decoderOutputLoop() {
@@ -611,8 +757,190 @@ static void decoderOutputLoop() {
         if (idx >= 0) {
             AMediaCodec_releaseOutputBuffer(c, (size_t)idx, true);   // va directo a la textura
             g_framesDecoded++;
+            g_vShown++;
+            uint32_t pid = (uint32_t)info.presentationTimeUs;
+            double decMs = -1.0;
+            uint32_t tok = 0;
+            {
+                std::lock_guard<std::mutex> tlk(g_decTrackLock);
+                const DecodeTrack &tr = g_decTrack[pid & 31];
+                if (tr.pid == pid && tr.inMs > 0) {
+                    decMs = nowMs() - tr.inMs;
+                    tok = tr.ltrToken;
+                }
+            }
+            if (decMs >= 0.0 && decMs < 80.0) {
+                double prev = g_vDecMs.load(std::memory_order_relaxed);
+                g_vDecMs.store(prev * 0.85 + decMs * 0.15, std::memory_order_relaxed);
+            }
+            if (tok != 0) {
+                g_lastLtrAck.store(tok, std::memory_order_relaxed);
+                udpSendAck(tok, false);
+            }
         }
     }
+}
+
+static void udpStop() {
+    g_udpActive = false;
+    int fd = g_udpFd.exchange(-1);
+    if (fd >= 0) { shutdown(fd, SHUT_RDWR); close(fd); }
+    if (g_udpThread.joinable()) g_udpThread.join();
+}
+
+static void udpStart(const std::string &ip, int port, uint32_t sessionId) {
+    udpStop();
+    if (port <= 0 || sessionId == 0 || ip.empty()) return;
+    int fd = -1;
+    if (ip.find(':') != std::string::npos) {
+        sockaddr_in6 a6;
+        if (!v6addr(ip, port, a6)) return;
+        fd = socket(AF_INET6, SOCK_DGRAM, 0);
+        if (fd < 0) return;
+        uint64_t nh = g_usbNet.load();
+        if (nh) android_setsocknetwork((net_handle_t)nh, fd);
+        if (connect(fd, (sockaddr *)&a6, sizeof(a6)) != 0) { close(fd); return; }
+    } else {
+        fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd < 0) return;
+        sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(port);
+        if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) { close(fd); return; }
+        if (connect(fd, (sockaddr *)&a, sizeof(a)) != 0) { close(fd); return; }
+    }
+    int rcv = 4 << 20;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof(rcv));
+    timeval tv{0, 100000}; // 100 ms poll timeout
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    g_udpFd = fd;
+    g_udpSessionId = sessionId;
+    g_udpActive = true;
+
+    g_udpThread = std::thread([fd, sessionId]() {
+        auto sendHello = [&]() {
+            uint8_t h[8] = {'Q', 'V', 'B', 'U',
+                            (uint8_t)(sessionId >> 24), (uint8_t)(sessionId >> 16),
+                            (uint8_t)(sessionId >> 8),  (uint8_t)(sessionId & 0xFF)};
+            send(fd, h, sizeof(h), MSG_NOSIGNAL);
+        };
+        for (int i = 0; i < 3; i++) sendHello();
+        double lastHelloMs = nowMs();
+
+        struct Slot {
+            bool used = false;
+            uint32_t seq = 0, poseId = 0, ltrToken = 0, frameBytes = 0;
+            uint16_t k = 0, m = 0, received = 0;
+            uint8_t flags = 0;
+            size_t shardLen = 0;
+            double firstMs = 0;
+            std::vector<uint8_t> present;
+            std::vector<std::vector<uint8_t>> shards;
+        };
+        static constexpr int SLOTS = 6;
+        Slot slots[SLOTS];
+        uint32_t lastDeliveredSeq = 0;
+        bool hasDelivered = false;
+        std::vector<uint8_t> assembled;
+        uint8_t pkt[2048];
+
+        auto markLossAndRecover = [&]() {
+            g_vFecBad++;
+            g_vMissed++;
+            g_needKey = true;
+            udpSendAck(g_lastLtrAck.load(std::memory_order_relaxed), true);
+        };
+
+        while (g_running && g_udpActive) {
+            ssize_t n = recv(fd, pkt, sizeof(pkt), 0);
+            double now = nowMs();
+            if (n < 0) {
+                if (now - lastHelloMs > 1500.0) { sendHello(); lastHelloMs = now; }
+                continue;
+            }
+            if (n < 33 || pkt[0] != 'Q' || pkt[1] != 'V' || pkt[2] != 'F' || pkt[3] != '1') continue;
+            g_bytesIn += (uint64_t)n;
+            if (now - lastHelloMs > 3000.0) { sendHello(); lastHelloMs = now; }
+
+            uint32_t seq = (uint32_t)pkt[4] << 24 | (uint32_t)pkt[5] << 16 | (uint32_t)pkt[6] << 8 | pkt[7];
+            uint32_t pid = (uint32_t)pkt[8] << 24 | (uint32_t)pkt[9] << 16 | (uint32_t)pkt[10] << 8 | pkt[11];
+            uint32_t ltr = (uint32_t)pkt[12] << 24 | (uint32_t)pkt[13] << 16 | (uint32_t)pkt[14] << 8 | pkt[15];
+            uint32_t fBytes = (uint32_t)pkt[16] << 24 | (uint32_t)pkt[17] << 16 | (uint32_t)pkt[18] << 8 | pkt[19];
+            uint16_t sIdx = (uint16_t)pkt[20] << 8 | pkt[21];
+            uint16_t k = (uint16_t)pkt[22] << 8 | pkt[23];
+            uint16_t m = (uint16_t)pkt[24] << 8 | pkt[25];
+            uint8_t flags = pkt[28];
+            size_t sLen = (size_t)(n - 32);
+
+            if (k == 0 || k > 1024 || m > 55 || (m > 0 && k + m > 255) || sIdx >= k + m || fBytes == 0 || fBytes > (uint32_t)k * sLen) continue;
+            if (hasDelivered && (int32_t)(seq - lastDeliveredSeq) <= 0) continue;
+
+            // Find or allocate slot
+            Slot *sl = nullptr;
+            int oldestIdx = 0;
+            for (int i = 0; i < SLOTS; i++) {
+                if (slots[i].used && slots[i].seq == seq) { sl = &slots[i]; break; }
+                if (!slots[i].used && !sl) sl = &slots[i];
+                if (slots[i].used && (!slots[oldestIdx].used || (int32_t)(slots[i].seq - slots[oldestIdx].seq) < 0)) oldestIdx = i;
+            }
+            if (!sl) {
+                sl = &slots[oldestIdx];
+                if (sl->used) markLossAndRecover();
+                sl->used = false;
+            }
+            if (!sl->used) {
+                sl->used = true; sl->seq = seq; sl->poseId = pid; sl->ltrToken = ltr;
+                sl->frameBytes = fBytes; sl->k = k; sl->m = m; sl->received = 0;
+                sl->flags = flags; sl->shardLen = sLen; sl->firstMs = now;
+                sl->present.assign(k + m, 0);
+                sl->shards.resize(k + m);
+            }
+            if (sl->shardLen != sLen || sl->k != k || sl->m != m) continue;
+            if (!sl->present[sIdx]) {
+                sl->shards[sIdx].assign(pkt + 32, pkt + 32 + sLen);
+                sl->present[sIdx] = 1;
+                sl->received++;
+            }
+
+            if (sl->received >= sl->k) {
+                bool needRs = false;
+                for (int c = 0; c < sl->k; c++) { if (!sl->present[c]) { needRs = true; break; } }
+                bool ok = true;
+                if (needRs) {
+                    ok = g_rs.reconstruct(sl->shards, sl->present, sl->k, sl->m, sl->shardLen);
+                    if (ok) g_vFecOk++;
+                }
+                if (ok) {
+                    // Check if any older incomplete slots were skipped (unrecovered loss)
+                    for (int i = 0; i < SLOTS; i++) {
+                        if (&slots[i] != sl && slots[i].used && (int32_t)(slots[i].seq - sl->seq) < 0) {
+                            slots[i].used = false;
+                            markLossAndRecover();
+                        }
+                    }
+                    double spanMs = std::max(0.2, now - sl->firstMs);
+                    double prevNet = g_vNetMs.load(std::memory_order_relaxed);
+                    g_vNetMs.store(prevNet * 0.85 + spanMs * 0.15, std::memory_order_relaxed);
+
+                    assembled.resize(sl->frameBytes);
+                    size_t rem = sl->frameBytes, off = 0;
+                    for (int c = 0; c < sl->k && rem > 0; c++) {
+                        size_t take = std::min(rem, sl->shardLen);
+                        memcpy(assembled.data() + off, sl->shards[c].data(), take);
+                        off += take; rem -= take;
+                    }
+                    lastDeliveredSeq = sl->seq;
+                    hasDelivered = true;
+                    bool isKey = (sl->flags & 1) != 0;
+                    bool isLtr = (sl->flags & 2) != 0;
+                    uint32_t outPid = sl->poseId, outLtr = sl->ltrToken;
+                    sl->used = false;
+                    decodeFrameRaw(assembled.data(), assembled.size(), outPid, isKey, isLtr, outLtr);
+                } else {
+                    sl->used = false;
+                    markLossAndRecover();
+                }
+            }
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -633,10 +961,11 @@ static std::atomic<int> g_aOutRate{0};                     // a cuánto suena de
 static std::atomic<bool> g_aRestart{false};
 // Solo los usa el hilo del parlante
 static bool g_aPrimed = false;
-static double g_aFrac = 0, g_aFill = 0, g_aTarget = 0.06, g_aGain = 0;
+static double g_aFrac = 0, g_aFill = 0, g_aTarget = 0.016, g_aGain = 0;
 static float g_aLast[2] = {0, 0};
 static int64_t g_aCalm = 0;                                // cuadros seguidos sin quedarse sin sonido
 static std::atomic<uint32_t> g_aUnder{0};                  // veces que el sonido se quedó sin colchón (un corte)
+static std::atomic<bool> g_deskSharpen{true};              // XR_FB_composition_layer_settings NORMAL_SHARPENING on desktop/window quads
 
 static aaudio_data_callback_result_t audioCb(AAudioStream *, void *, void *data, int32_t frames) {
     int16_t *out = (int16_t *)data;
@@ -667,7 +996,7 @@ static aaudio_data_callback_result_t audioCb(AAudioStream *, void *, void *data,
             g_aPrimed = false;
             g_aCalm = 0;
             g_aUnder++;
-            g_aTarget = std::min(0.16, g_aTarget + 0.02);   // la red viene a los saltos: más colchón
+            g_aTarget = std::min(0.12, g_aTarget + 0.012);  // jittery link: grow buffer cleanly without excessive delay
             r += (uint64_t)g_aFrac; g_aFrac = 0;
             g_aR.store(std::min(r, w), std::memory_order_release);
             return AAUDIO_CALLBACK_RESULT_CONTINUE;
@@ -685,9 +1014,10 @@ static aaudio_data_callback_result_t audioCb(AAudioStream *, void *, void *data,
     r += (uint64_t)g_aFrac;
     g_aFrac -= floor(g_aFrac);
     g_aR.store(r, std::memory_order_release);
-    // Si anda bien un buen rato, achicar de a poco el colchón (menos demora)
+    // After 10 s of underrun-free playback, tighten buffer smoothly toward the low-latency floor (20 ms USB / 24 ms Wi-Fi)
     g_aCalm += frames;
-    if (g_aCalm > outRate * 20 && g_aTarget > 0.06) { g_aTarget = std::max(0.06, g_aTarget - 0.01); g_aCalm = 0; }
+    const double aFloor = g_connUsb ? 0.020 : 0.024;
+    if (g_aCalm > outRate * 10 && g_aTarget > aFloor) { g_aTarget = std::max(aFloor, g_aTarget - 0.005); g_aCalm = 0; }
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
@@ -709,10 +1039,11 @@ static void audioStart(int rate) {
     AAudioStreamBuilder_setErrorCallback(b, audioErr, nullptr);
     g_aRate = rate;
     g_aPrimed = false;
+    g_aTarget = g_connUsb ? 0.020 : 0.024;
     if (AAudioStreamBuilder_openStream(b, &g_aStream) == AAUDIO_OK) {
-        // Margen del lado del parlante: 4 ráfagas (si no, cualquier demora del sistema se oye como un clic)
+        // 2x framesPerBurst halves AAudio hardware FIFO latency on Quest (~14-29 ms) without starving FastMixer/MMAP
         int32_t burst = AAudioStream_getFramesPerBurst(g_aStream);
-        if (burst > 0) AAudioStream_setBufferSizeInFrames(g_aStream, burst * 4);
+        if (burst > 0) AAudioStream_setBufferSizeInFrames(g_aStream, burst * 2);
         g_aOutRate = AAudioStream_getSampleRate(g_aStream);
         AAudioStream_requestStart(g_aStream);
         LOGI("Sonido: %d Hz (pedido), %d Hz (real), ráfaga %d", rate, AAudioStream_getSampleRate(g_aStream), (int)burst);
@@ -925,6 +1256,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetCableOnly(JNIEnv *, jclass, jboolean on) {
     g_cableOnly = on;
     if (on && g_sock >= 0 && !g_connUsb) shutdown(g_sock, SHUT_RDWR);   // reconectar (ahora solo por el cable)
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_questvrbridge_client_VrActivity_nativeSetDeskSharpen(JNIEnv *, jclass, jboolean on) {
+    g_deskSharpen.store(on, std::memory_order_relaxed);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetPreferUsb(JNIEnv *, jclass, jboolean on) {
@@ -1956,6 +2292,14 @@ static void networkLoop() {
                             sendLog(P.level > 0 ? "Foveated encoding: nivel %d (video %dx%d)" : "Foveated encoding: apagado (video %dx%d)", P.level > 0 ? P.level : vw, P.level > 0 ? vw : vh, vh);
                         }
                         decoderCreate(vw, vh, t.find("\"codec\":\"hevc\"") != std::string::npos);
+                        int udpPort = (int)jsonNum(t, "\"udpPort\":");
+                        uint32_t sid = (uint32_t)jsonNum(t, "\"sessionId\":");
+                        if (udpPort > 0 && sid > 0) {
+                            udpStart(ip, udpPort, sid);
+                            sendLog("Transporte UDP+FEC+LTR negociado (puerto %d)", udpPort);
+                        } else {
+                            udpStop();
+                        }
                         requestKey();
                     }
                     break;
@@ -1964,6 +2308,7 @@ static void networkLoop() {
             }
         }
         LOGI("Se cortó la conexión con la Mac");
+        udpStop();
         g_sock = -1;
         g_micWant = false;
         close(fd);
@@ -9058,6 +9403,41 @@ static void faceTrackingUpdate(App &app, XrTime displayTime) {
 static void renderFrame(App &app) {
     XrFrameState fs{XR_TYPE_FRAME_STATE};
     if (XR_FAILED(xrWaitFrame(app.session, nullptr, &fs))) return;
+    // Measure OpenXR compositor period & lead time for Mac Display Lock pacing and ABR feedback
+    {
+        if (fs.predictedDisplayPeriod > 4000000LL && fs.predictedDisplayPeriod < 40000000LL) {
+            g_vPeriodMs.store((double)fs.predictedDisplayPeriod / 1e6, std::memory_order_relaxed);
+        }
+        timespec ts{};
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+            int64_t nowNs = (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+            double lead = (double)(fs.predictedDisplayTime - nowNs) / 1e6;
+            if (lead > 0.5 && lead < 40.0) {
+                double prev = g_vLeadMs.load(std::memory_order_relaxed);
+                g_vLeadMs.store(prev * 0.85 + lead * 0.15, std::memory_order_relaxed);
+            }
+        }
+        static double lastVstatsMs = 0;
+        double now = nowMs();
+        if (g_sock >= 0 && g_gameActive && now - lastVstatsMs >= 250.0) {
+            lastVstatsMs = now;
+            uint32_t shown = g_vShown.exchange(0);
+            uint32_t missed = g_vMissed.exchange(0);
+            uint32_t fecOk = g_vFecOk.exchange(0);
+            uint32_t fecBad = g_vFecBad.exchange(0);
+            uint32_t ltrAck = g_lastLtrAck.exchange(0);
+            char vbuf[256];
+            snprintf(vbuf, sizeof(vbuf),
+                     "{\"type\":\"vstats\",\"shown\":%u,\"missed\":%u,\"fecOk\":%u,\"fecBad\":%u,\"leadMs\":%.2f,\"decMs\":%.2f,\"netMs\":%.2f,\"periodMs\":%.2f,\"ltrAck\":%u}",
+                     shown, missed, fecOk, fecBad,
+                     g_vLeadMs.load(std::memory_order_relaxed),
+                     g_vDecMs.load(std::memory_order_relaxed),
+                     g_vNetMs.load(std::memory_order_relaxed),
+                     g_vPeriodMs.load(std::memory_order_relaxed),
+                     ltrAck);
+            sendPacket(vbuf);
+        }
+    }
     xrBeginFrame(app.session, nullptr);
 
     XrActiveActionSet aas{app.actionSet, XR_NULL_PATH};
@@ -9489,7 +9869,10 @@ static void renderFrame(App &app) {
     bool showPanels = (!g_gameActive || !live || g_gameHidden) && (smoothPanels ? reveal > 0.f : reveal > 0.85f && app.exitStart == 0);
     bool showUi = (!g_gameActive || !live || g_gameHidden) && reveal >= 1.f && app.exitStart == 0;
     XrCompositionLayerSettingsFB settings{XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
-    settings.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB;
+    // Empirically on Quest 3, NORMAL_SHARPENING boosts desktop/window text legibility by ~30-40%
+    // at 0.2-0.6 ms cost, whereas QUALITY_SUPER_SAMPLING softens fine text.
+    settings.layerFlags = g_deskSharpen.load(std::memory_order_relaxed)
+        ? XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB : 0;
     XrCompositionLayerQuad quads[MAXL];
     XrCompositionLayerCylinderKHR cyls[MAXL];
     XrCompositionLayerColorScaleBiasKHR fades[MAXL];

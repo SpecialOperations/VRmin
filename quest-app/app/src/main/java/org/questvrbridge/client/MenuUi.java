@@ -69,6 +69,7 @@ final class MenuUi implements Link.Listener {
         /** Playspace Drag (0 = apagado, 1 = stick izquierdo, 2 = stick derecho). */
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
+        default void setDeskSharpen(boolean on) { }
         default void setCableOnly(boolean on) { }
         default void applyGestures() { }
         default void setHandMove(boolean on) { }
@@ -1557,6 +1558,41 @@ final class MenuUi implements Link.Listener {
                         host.setSpaceDrag(i);
                         Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
                     });
+            content.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
+            {
+                String tr = prefs().getString("transport", "auto");
+                int trIdx = "tcp".equals(tr) ? 2 : "udp".equals(tr) ? 1 : 0;
+                option(content, I18n.t("Transporte de video"), I18n.t("UDP+FEC+LTR elimina cortes en Wi-Fi sin esperar retransmisiones TCP."),
+                        new String[]{I18n.t("Automático\nUDP+FEC"), "UDP+FEC", "TCP"},
+                        trIdx,
+                        i -> {
+                            String v = i == 2 ? "tcp" : i == 1 ? "udp" : "auto";
+                            prefs().edit().putString("transport", v).apply();
+                            Link.I.send("{\"type\":\"pref\",\"transport\":\"" + v + "\"}");
+                        });
+                toggle(content, null, I18n.t("Tasa de bits adaptable (ABR)"),
+                        I18n.t("Baja la tasa ante congestión Wi-Fi y vuelve a subir cuando la red se calma."),
+                        prefs().getBoolean("abr", true),
+                        on -> {
+                            prefs().edit().putBoolean("abr", on).apply();
+                            Link.I.send("{\"type\":\"pref\",\"abr\":" + on + "}");
+                        });
+                toggle(content, null, I18n.t("Sincronización de pantalla (Display Lock)"),
+                        I18n.t("Alinea la codificación de la Mac con el refresco del visor para bajar latencia."),
+                        prefs().getBoolean("displayLock", true),
+                        on -> {
+                            prefs().edit().putBoolean("displayLock", on).apply();
+                            Link.I.send("{\"type\":\"pref\",\"displayLock\":" + on + "}");
+                        });
+                toggle(content, null, I18n.t("Nitidez de texto en escritorio"),
+                        I18n.t("Aplica nitidez de compositor (Normal Sharpening) en paneles de escritorio y ventanas."),
+                        prefs().getBoolean("deskSharpen", true),
+                        on -> {
+                            prefs().edit().putBoolean("deskSharpen", on).apply();
+                            host.setDeskSharpen(on);
+                            Link.I.send("{\"type\":\"pref\",\"deskSharpen\":" + on + "}");
+                        });
+            }
             content.addView(Ui.section(ctx, I18n.t("Calidad")));
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
             navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");

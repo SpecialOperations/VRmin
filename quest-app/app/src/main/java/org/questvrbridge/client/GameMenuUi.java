@@ -37,6 +37,7 @@ final class GameMenuUi implements Link.Listener {
         default void applyHeight() { }
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
+        default void setDeskSharpen(boolean on) { }
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
@@ -282,6 +283,33 @@ final class GameMenuUi implements Link.Listener {
             TextView sh = Ui.label(ctx, I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"), 13, Ui.TEXT2, false);
             sh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
             left.addView(sh);
+        }
+
+        // Transporte y latencia (Tier 2: UDP+FEC+LTR, ABR, Display Lock)
+        left.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
+        {
+            android.content.SharedPreferences pr = prefs();
+            String tr = pr.getString("transport", "auto");
+            int trIdx = "tcp".equals(tr) ? 2 : "udp".equals(tr) ? 1 : 0;
+            pills(new String[]{I18n.t("Automático\nUDP+FEC"), "UDP+FEC", "TCP"}, trIdx, i -> {
+                String v = i == 2 ? "tcp" : i == 1 ? "udp" : "auto";
+                pr.edit().putString("transport", v).apply();
+                Link.I.send("{\"type\":\"pref\",\"transport\":\"" + v + "\"}");
+            });
+            boolean abr = pr.getBoolean("abr", true);
+            boolean dl = pr.getBoolean("displayLock", true);
+            pills(new String[]{I18n.t("Tasa de bits adaptable (ABR)") + (abr ? ": ON" : ": OFF")}, 0, i -> {
+                boolean next = !pr.getBoolean("abr", true);
+                pr.edit().putBoolean("abr", next).apply();
+                Link.I.send("{\"type\":\"pref\",\"abr\":" + next + "}");
+                render();
+            });
+            pills(new String[]{I18n.t("Sincronización de pantalla (Display Lock)") + (dl ? ": ON" : ": OFF")}, 0, i -> {
+                boolean next = !pr.getBoolean("displayLock", true);
+                pr.edit().putBoolean("displayLock", next).apply();
+                Link.I.send("{\"type\":\"pref\",\"displayLock\":" + next + "}");
+                render();
+            });
         }
 
         // Derecha: imagen del juego

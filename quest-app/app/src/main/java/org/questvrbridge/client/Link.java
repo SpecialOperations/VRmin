@@ -187,6 +187,8 @@ final class Link {
     }
 
     private void discover(int g) {
+        // Re-request USB CDC-NCM network periodically if cable was plugged in mid-session
+        UsbLink.I.ensureRequested(false);
         // Prefer USB-C first: probe ff02::1:9103 before listening on Wi-Fi so wired connections never bounce to Wi-Fi
         boolean usbTargetReady = false;
         if (UsbLink.I.net != null && !UsbLink.I.ifname.isEmpty()) {

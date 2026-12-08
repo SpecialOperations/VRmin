@@ -32,10 +32,11 @@
         <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
     </queries>
 
-    <application android:label="@string/app_name" android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher" android:hasCode="true" android:allowBackup="false"
+    <application android:label="VRmin" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true" android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest|quest2|questpro|quest3|quest3s" />
         <!-- Al abrir la sala VR, la pantalla de carga del Quest muestra tu cuarto (no negro) si venías con passthrough -->
+        <meta-data android:name="com.oculus.ossplash" android:value="true" />
         <meta-data android:name="com.oculus.ossplash.background" android:value="passthrough-contextual" />
         <meta-data android:name="com.oculus.handtracking.frequency" android:value="HIGH" />
         <meta-data android:name="com.oculus.handtracking.version" android:value="V2.0" />
@@ -43,7 +44,9 @@
         <!-- Ventana normal del Quest: lista de juegos y escritorio de la Mac -->
         <activity
             android:name=".MainActivity"
-            android:label="@string/app_name"
+            android:label="VRmin"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
@@ -58,7 +61,7 @@
         <!-- Una ventana de una app de la Mac (se pueden abrir varias a la vez) -->
         <activity
             android:name=".WindowActivity"
-            android:label="@string/app_name"
+            android:label="VRmin"
             android:exported="false"
             android:resizeableActivity="true"
             android:autoRemoveFromRecents="true"
@@ -69,15 +72,17 @@
         <!-- Parte inmersiva (VR) para jugar: en su propio proceso, se abre desde la ventana -->
         <activity
             android:name=".VrActivity"
-            android:label="@string/app_name"
+            android:label="VRmin"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
             android:process=":vr"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="org.questvrbridge.client.vr"
+            android:taskAffinity="com.vrmin.app.vr"
             android:screenOrientation="landscape"
             android:resizeableActivity="false"
             android:excludeFromRecents="true"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode">
             <meta-data android:name="android.app.lib_name" android:value="qvbclient" />
             <meta-data android:name="com.oculus.vr.focusaware" android:value="true" />
             <intent-filter>

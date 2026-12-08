@@ -34,12 +34,28 @@ final class UsbLink {
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback cb;
     private Listener listener;
+    private Context appCtx;
+    private long lastRetryMs = 0;
 
     synchronized void start(Context c, Listener l) {
+        appCtx = c.getApplicationContext();
         listener = l;
         if (cb != null) { if (net != null && l != null) l.onUsb(net.getNetworkHandle(), ifname); return; }
+        requestLocked();
+    }
+
+    /** Re-requests the USB CDC-NCM network if previously unavailable (e.g. cable plugged in mid-session). */
+    synchronized void ensureRequested(boolean force) {
+        if (cb != null || appCtx == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!force && now - lastRetryMs < 10_000L) return;
+        lastRetryMs = now;
+        requestLocked();
+    }
+
+    private void requestLocked() {
         try {
-            cm = (ConnectivityManager) c.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkRequest req = new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_USB)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -78,8 +94,11 @@ final class UsbLink {
                     }
                 }
                 @Override public void onUnavailable() {
-                    // (rechazado o sin cable): se vuelve a pedir la próxima vez que se abra la app
-                    synchronized (UsbLink.this) { cb = null; }
+                    // Horizon OS drops USB requests when no cable is present or app loses focus; allow periodic retry
+                    synchronized (UsbLink.this) {
+                        cb = null;
+                        lastRetryMs = android.os.SystemClock.uptimeMillis();
+                    }
                 }
             };
             cm.requestNetwork(req, cb);

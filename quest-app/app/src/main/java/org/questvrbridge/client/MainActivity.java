@@ -17,6 +17,8 @@ public class MainActivity extends Activity implements MenuUi.Host {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        setTitle("VRmin");
+        setTaskDescription(new android.app.ActivityManager.TaskDescription("VRmin"));
         I18n.init(this);
         menu = new MenuUi(this, this);
         setContentView(menu.view());

@@ -866,5 +866,15 @@ final class I18nEn {
         m.put("2064×2208\nNativa Quest 3", "2064×2208\nQuest 3 Native");
         m.put("2304×2304\nPara Macs Max o Ultra", "2304×2304\nFor Max or Ultra Macs");
         m.put("2560×2560\nPara Macs Ultra", "2560×2560\nFor Ultra Macs");
+        m.put("Transporte y latencia", "Transport & latency");
+        m.put("Transporte de video", "Video transport");
+        m.put("UDP+FEC+LTR elimina cortes en Wi-Fi sin esperar retransmisiones TCP.", "UDP+FEC+LTR eliminates Wi-Fi hitches without waiting on TCP retransmissions.");
+        m.put("Automático\nUDP+FEC", "Automatic\nUDP+FEC");
+        m.put("Tasa de bits adaptable (ABR)", "Adaptive bitrate (ABR)");
+        m.put("Baja la tasa ante congestión Wi-Fi y vuelve a subir cuando la red se calma.", "Lowers bitrate during Wi-Fi congestion and ramps back up when the link calms.");
+        m.put("Sincronización de pantalla (Display Lock)", "Display Lock pacing");
+        m.put("Alinea la codificación de la Mac con el refresco del visor para bajar latencia.", "Aligns Mac frame encoding with the headset compositor refresh to lower latency.");
+        m.put("Nitidez de texto en escritorio", "Desktop text sharpening");
+        m.put("Aplica nitidez de compositor (Normal Sharpening) en paneles de escritorio y ventanas.", "Applies Quest compositor Normal Sharpening on desktop and window panels.");
     }
 }
