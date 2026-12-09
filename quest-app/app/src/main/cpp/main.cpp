@@ -795,6 +795,11 @@ static void udpStart(const std::string &ip, int port, uint32_t sessionId) {
     if (ip.find(':') != std::string::npos) {
         sockaddr_in6 a6;
         if (!v6addr(ip, port, a6)) return;
+        if (a6.sin6_scope_id == 0) {
+            std::string curIf;
+            { std::lock_guard<std::mutex> lk(g_usbLock); curIf = g_usbIf; }
+            if (!curIf.empty()) a6.sin6_scope_id = if_nametoindex(curIf.c_str());
+        }
         fd = socket(AF_INET6, SOCK_DGRAM, 0);
         if (fd < 0) return;
         uint64_t nh = g_usbNet.load();
@@ -833,14 +838,31 @@ static void udpStart(const std::string &ip, int port, uint32_t sessionId) {
             size_t shardLen = 0;
             double firstMs = 0;
             std::vector<uint8_t> present;
-            std::vector<std::vector<uint8_t>> shards;
+            // Contiguous flat shard buffer [(k + m) * shardLen]: zero per-shard heap allocations
+            // and zero assembly memcpy on the common (no-RS) path.
+            std::vector<uint8_t> flat;
         };
         static constexpr int SLOTS = 6;
+        static constexpr int BATCH = 32;
         Slot slots[SLOTS];
+        for (int i = 0; i < SLOTS; i++) {
+            slots[i].present.reserve(1024);
+            slots[i].flat.reserve(512 * 1024);
+        }
         uint32_t lastDeliveredSeq = 0;
         bool hasDelivered = false;
-        std::vector<uint8_t> assembled;
-        uint8_t pkt[2048];
+        std::vector<std::vector<uint8_t>> rsShards;
+
+        std::vector<uint8_t> rxArena((size_t)BATCH * 1600);
+        struct mmsghdr msgs[BATCH];
+        struct iovec iovs[BATCH];
+        memset(msgs, 0, sizeof(msgs));
+        for (int b = 0; b < BATCH; b++) {
+            iovs[b].iov_base = rxArena.data() + (size_t)b * 1600;
+            iovs[b].iov_len = 1600;
+            msgs[b].msg_hdr.msg_iov = &iovs[b];
+            msgs[b].msg_hdr.msg_iovlen = 1;
+        }
 
         auto markLossAndRecover = [&]() {
             g_vFecBad++;
@@ -850,93 +872,108 @@ static void udpStart(const std::string &ip, int port, uint32_t sessionId) {
         };
 
         while (g_running && g_udpActive) {
-            ssize_t n = recv(fd, pkt, sizeof(pkt), 0);
+            struct timespec ts{0, 100000000}; // 100 ms timeout; returns as soon as >=1 packet arrives and drains up to BATCH
+            int got = recvmmsg(fd, msgs, BATCH, MSG_WAITFORONE, &ts);
             double now = nowMs();
-            if (n < 0) {
+            if (got <= 0) {
                 if (now - lastHelloMs > 1500.0) { sendHello(); lastHelloMs = now; }
                 continue;
             }
-            if (n < 33 || pkt[0] != 'Q' || pkt[1] != 'V' || pkt[2] != 'F' || pkt[3] != '1') continue;
-            g_bytesIn += (uint64_t)n;
             if (now - lastHelloMs > 3000.0) { sendHello(); lastHelloMs = now; }
 
-            uint32_t seq = (uint32_t)pkt[4] << 24 | (uint32_t)pkt[5] << 16 | (uint32_t)pkt[6] << 8 | pkt[7];
-            uint32_t pid = (uint32_t)pkt[8] << 24 | (uint32_t)pkt[9] << 16 | (uint32_t)pkt[10] << 8 | pkt[11];
-            uint32_t ltr = (uint32_t)pkt[12] << 24 | (uint32_t)pkt[13] << 16 | (uint32_t)pkt[14] << 8 | pkt[15];
-            uint32_t fBytes = (uint32_t)pkt[16] << 24 | (uint32_t)pkt[17] << 16 | (uint32_t)pkt[18] << 8 | pkt[19];
-            uint16_t sIdx = (uint16_t)pkt[20] << 8 | pkt[21];
-            uint16_t k = (uint16_t)pkt[22] << 8 | pkt[23];
-            uint16_t m = (uint16_t)pkt[24] << 8 | pkt[25];
-            uint8_t flags = pkt[28];
-            size_t sLen = (size_t)(n - 32);
+            for (int bi = 0; bi < got; bi++) {
+                const uint8_t *pkt = rxArena.data() + (size_t)bi * 1600;
+                ssize_t n = (ssize_t)msgs[bi].msg_len;
+                if (n < 33 || pkt[0] != 'Q' || pkt[1] != 'V' || pkt[2] != 'F' || pkt[3] != '1') continue;
+                g_bytesIn += (uint64_t)n;
 
-            if (k == 0 || k > 1024 || m > 55 || (m > 0 && k + m > 255) || sIdx >= k + m || fBytes == 0 || fBytes > (uint32_t)k * sLen) continue;
-            if (hasDelivered && (int32_t)(seq - lastDeliveredSeq) <= 0) continue;
+                uint32_t seq = (uint32_t)pkt[4] << 24 | (uint32_t)pkt[5] << 16 | (uint32_t)pkt[6] << 8 | pkt[7];
+                uint32_t pid = (uint32_t)pkt[8] << 24 | (uint32_t)pkt[9] << 16 | (uint32_t)pkt[10] << 8 | pkt[11];
+                uint32_t ltr = (uint32_t)pkt[12] << 24 | (uint32_t)pkt[13] << 16 | (uint32_t)pkt[14] << 8 | pkt[15];
+                uint32_t fBytes = (uint32_t)pkt[16] << 24 | (uint32_t)pkt[17] << 16 | (uint32_t)pkt[18] << 8 | pkt[19];
+                uint16_t sIdx = (uint16_t)pkt[20] << 8 | pkt[21];
+                uint16_t k = (uint16_t)pkt[22] << 8 | pkt[23];
+                uint16_t m = (uint16_t)pkt[24] << 8 | pkt[25];
+                uint8_t flags = pkt[28];
+                size_t sLen = (size_t)(n - 32);
 
-            // Find or allocate slot
-            Slot *sl = nullptr;
-            int oldestIdx = 0;
-            for (int i = 0; i < SLOTS; i++) {
-                if (slots[i].used && slots[i].seq == seq) { sl = &slots[i]; break; }
-                if (!slots[i].used && !sl) sl = &slots[i];
-                if (slots[i].used && (!slots[oldestIdx].used || (int32_t)(slots[i].seq - slots[oldestIdx].seq) < 0)) oldestIdx = i;
-            }
-            if (!sl) {
-                sl = &slots[oldestIdx];
-                if (sl->used) markLossAndRecover();
-                sl->used = false;
-            }
-            if (!sl->used) {
-                sl->used = true; sl->seq = seq; sl->poseId = pid; sl->ltrToken = ltr;
-                sl->frameBytes = fBytes; sl->k = k; sl->m = m; sl->received = 0;
-                sl->flags = flags; sl->shardLen = sLen; sl->firstMs = now;
-                sl->present.assign(k + m, 0);
-                sl->shards.resize(k + m);
-            }
-            if (sl->shardLen != sLen || sl->k != k || sl->m != m) continue;
-            if (!sl->present[sIdx]) {
-                sl->shards[sIdx].assign(pkt + 32, pkt + 32 + sLen);
-                sl->present[sIdx] = 1;
-                sl->received++;
-            }
+                if (k == 0 || k > 1024 || m > 55 || (m > 0 && k + m > 255) || sIdx >= k + m || fBytes == 0 || fBytes > (uint32_t)k * sLen) continue;
+                if (hasDelivered && (int32_t)(seq - lastDeliveredSeq) <= 0) continue;
 
-            if (sl->received >= sl->k) {
-                bool needRs = false;
-                for (int c = 0; c < sl->k; c++) { if (!sl->present[c]) { needRs = true; break; } }
-                bool ok = true;
-                if (needRs) {
-                    ok = g_rs.reconstruct(sl->shards, sl->present, sl->k, sl->m, sl->shardLen);
-                    if (ok) g_vFecOk++;
+                // Find or allocate slot
+                Slot *sl = nullptr;
+                int oldestIdx = 0;
+                for (int i = 0; i < SLOTS; i++) {
+                    if (slots[i].used && slots[i].seq == seq) { sl = &slots[i]; break; }
+                    if (!slots[i].used && !sl) sl = &slots[i];
+                    if (slots[i].used && (!slots[oldestIdx].used || (int32_t)(slots[i].seq - slots[oldestIdx].seq) < 0)) oldestIdx = i;
                 }
-                if (ok) {
-                    // Check if any older incomplete slots were skipped (unrecovered loss)
-                    for (int i = 0; i < SLOTS; i++) {
-                        if (&slots[i] != sl && slots[i].used && (int32_t)(slots[i].seq - sl->seq) < 0) {
-                            slots[i].used = false;
-                            markLossAndRecover();
+                if (!sl) {
+                    sl = &slots[oldestIdx];
+                    if (sl->used) markLossAndRecover();
+                    sl->used = false;
+                }
+                if (!sl->used) {
+                    sl->used = true; sl->seq = seq; sl->poseId = pid; sl->ltrToken = ltr;
+                    sl->frameBytes = fBytes; sl->k = k; sl->m = m; sl->received = 0;
+                    sl->flags = flags; sl->shardLen = sLen; sl->firstMs = now;
+                    sl->present.assign((size_t)(k + m), 0);
+                    size_t needBytes = (size_t)(k + m) * sLen;
+                    if (sl->flat.size() < needBytes) sl->flat.resize(needBytes);
+                }
+                if (sl->shardLen != sLen || sl->k != k || sl->m != m) continue;
+                if (!sl->present[sIdx]) {
+                    memcpy(sl->flat.data() + (size_t)sIdx * sLen, pkt + 32, sLen);
+                    sl->present[sIdx] = 1;
+                    sl->received++;
+                }
+
+                if (sl->received >= sl->k) {
+                    bool needRs = false;
+                    for (int c = 0; c < sl->k; c++) { if (!sl->present[c]) { needRs = true; break; } }
+                    bool ok = true;
+                    if (needRs) {
+                        size_t tot = (size_t)(sl->k + sl->m);
+                        rsShards.resize(tot);
+                        for (size_t idx = 0; idx < tot; idx++) {
+                            if (sl->present[idx]) {
+                                const uint8_t *p = sl->flat.data() + idx * sl->shardLen;
+                                rsShards[idx].assign(p, p + sl->shardLen);
+                            } else {
+                                rsShards[idx].clear();
+                            }
+                        }
+                        ok = g_rs.reconstruct(rsShards, sl->present, sl->k, sl->m, sl->shardLen);
+                        if (ok) {
+                            for (int c = 0; c < sl->k; c++) {
+                                memcpy(sl->flat.data() + (size_t)c * sl->shardLen, rsShards[c].data(), sl->shardLen);
+                            }
+                            g_vFecOk++;
                         }
                     }
-                    double spanMs = std::max(0.2, now - sl->firstMs);
-                    double prevNet = g_vNetMs.load(std::memory_order_relaxed);
-                    g_vNetMs.store(prevNet * 0.85 + spanMs * 0.15, std::memory_order_relaxed);
+                    if (ok) {
+                        for (int i = 0; i < SLOTS; i++) {
+                            if (&slots[i] != sl && slots[i].used && (int32_t)(slots[i].seq - sl->seq) < 0) {
+                                slots[i].used = false;
+                                markLossAndRecover();
+                            }
+                        }
+                        double spanMs = std::max(0.2, now - sl->firstMs);
+                        double prevNet = g_vNetMs.load(std::memory_order_relaxed);
+                        g_vNetMs.store(prevNet * 0.85 + spanMs * 0.15, std::memory_order_relaxed);
 
-                    assembled.resize(sl->frameBytes);
-                    size_t rem = sl->frameBytes, off = 0;
-                    for (int c = 0; c < sl->k && rem > 0; c++) {
-                        size_t take = std::min(rem, sl->shardLen);
-                        memcpy(assembled.data() + off, sl->shards[c].data(), take);
-                        off += take; rem -= take;
+                        lastDeliveredSeq = sl->seq;
+                        hasDelivered = true;
+                        bool isKey = (sl->flags & 1) != 0;
+                        bool isLtr = (sl->flags & 2) != 0;
+                        uint32_t outPid = sl->poseId, outLtr = sl->ltrToken, outBytes = sl->frameBytes;
+                        sl->used = false;
+                        // Zero-copy delivery directly from contiguous flat buffer
+                        decodeFrameRaw(sl->flat.data(), outBytes, outPid, isKey, isLtr, outLtr);
+                    } else {
+                        sl->used = false;
+                        markLossAndRecover();
                     }
-                    lastDeliveredSeq = sl->seq;
-                    hasDelivered = true;
-                    bool isKey = (sl->flags & 1) != 0;
-                    bool isLtr = (sl->flags & 2) != 0;
-                    uint32_t outPid = sl->poseId, outLtr = sl->ltrToken;
-                    sl->used = false;
-                    decodeFrameRaw(assembled.data(), assembled.size(), outPid, isKey, isLtr, outLtr);
-                } else {
-                    sl->used = false;
-                    markLossAndRecover();
                 }
             }
         }
@@ -1395,6 +1432,10 @@ static CamFit g_camFit[2];
 static float jsonNum(const std::string &t, const char *key) {
     size_t p = t.find(key);
     return p == std::string::npos ? 0.f : (float)atof(t.c_str() + p + strlen(key));
+}
+static uint32_t jsonU32(const std::string &t, const char *key) {
+    size_t p = t.find(key);
+    return p == std::string::npos ? 0u : (uint32_t)strtoul(t.c_str() + p + strlen(key), nullptr, 10);
 }
 // Vibración que pide el juego (llega por la red, se aplica en el próximo cuadro). dur en ms (< 0 = la mínima),
 // amp 0..1 (0 = parar), freq en Hz (0 = la del control).
@@ -2291,12 +2332,19 @@ static void networkLoop() {
                             g_fovVer++;
                             sendLog(P.level > 0 ? "Foveated encoding: nivel %d (video %dx%d)" : "Foveated encoding: apagado (video %dx%d)", P.level > 0 ? P.level : vw, P.level > 0 ? vw : vh, vh);
                         }
+                        if (t.find("\"sgsr\":true") != std::string::npos) {
+                            g_sgsr = true;
+                        } else if (t.find("\"sgsr\":false") != std::string::npos) {
+                            g_sgsr = false;
+                        }
                         decoderCreate(vw, vh, t.find("\"codec\":\"hevc\"") != std::string::npos);
-                        int udpPort = (int)jsonNum(t, "\"udpPort\":");
-                        uint32_t sid = (uint32_t)jsonNum(t, "\"sessionId\":");
+                        int udpPort = (int)jsonU32(t, "\"udpPort\":");
+                        uint32_t sid = jsonU32(t, "\"sessionId\":");
                         if (udpPort > 0 && sid > 0) {
-                            udpStart(ip, udpPort, sid);
-                            sendLog("Transporte UDP+FEC+LTR negociado (puerto %d)", udpPort);
+                            if (!g_udpActive || g_udpSessionId != sid) {
+                                udpStart(ip, udpPort, sid);
+                                sendLog("Transporte UDP+FEC+LTR negociado (puerto %d)", udpPort);
+                            }
                         } else {
                             udpStop();
                         }
@@ -9418,22 +9466,31 @@ static void renderFrame(App &app) {
             }
         }
         static double lastVstatsMs = 0;
+        static uint32_t lastVstatsRendered = 0;
         double now = nowMs();
         if (g_sock >= 0 && g_gameActive && now - lastVstatsMs >= 250.0) {
+            double dtSec = lastVstatsMs > 0 ? std::max(0.1, (now - lastVstatsMs) / 1000.0) : 0.25;
+            uint32_t curR = g_rendered.load(std::memory_order_relaxed);
+            double dispFps = (lastVstatsMs > 0 && curR >= lastVstatsRendered)
+                ? ((double)(curR - lastVstatsRendered) / dtSec * (g_frameGenOn && g_frameGenMode == 2 ? 2.0 : 1.0))
+                : 0.0;
             lastVstatsMs = now;
+            lastVstatsRendered = curR;
             uint32_t shown = g_vShown.exchange(0);
             uint32_t missed = g_vMissed.exchange(0);
             uint32_t fecOk = g_vFecOk.exchange(0);
             uint32_t fecBad = g_vFecBad.exchange(0);
             uint32_t ltrAck = g_lastLtrAck.exchange(0);
-            char vbuf[256];
+            char vbuf[320];
             snprintf(vbuf, sizeof(vbuf),
-                     "{\"type\":\"vstats\",\"shown\":%u,\"missed\":%u,\"fecOk\":%u,\"fecBad\":%u,\"leadMs\":%.2f,\"decMs\":%.2f,\"netMs\":%.2f,\"periodMs\":%.2f,\"ltrAck\":%u}",
+                     "{\"type\":\"vstats\",\"shown\":%u,\"missed\":%u,\"fecOk\":%u,\"fecBad\":%u,\"leadMs\":%.2f,\"decMs\":%.2f,\"netMs\":%.2f,\"periodMs\":%.2f,\"latMs\":%.1f,\"dispFps\":%.1f,\"ltrAck\":%u}",
                      shown, missed, fecOk, fecBad,
                      g_vLeadMs.load(std::memory_order_relaxed),
                      g_vDecMs.load(std::memory_order_relaxed),
                      g_vNetMs.load(std::memory_order_relaxed),
                      g_vPeriodMs.load(std::memory_order_relaxed),
+                     (double)g_latency.load(std::memory_order_relaxed),
+                     dispFps,
                      ltrAck);
             sendPacket(vbuf);
         }

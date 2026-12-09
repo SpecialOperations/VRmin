@@ -66,6 +66,7 @@ final class GameMenuUi implements Link.Listener {
     private int custEye = -1, custFps = -1, custMbps = -1;   // lo último personalizado
     private int qAll = -1;                 // la imagen se cambia para: 1 = todos los juegos · 0 = este juego (-1 = según tenga la suya)
     private boolean screensPage = false;   // página «Ventanas y pantallas»
+    private boolean recPage = false;       // página «Grabación» (directo en la Mac, sincronizado con Obelisk)
     private boolean advPage = false;       // página «Avanzado» (de este juego)
     private boolean advAll = false;        // en «Avanzado»: configurando todos los juegos en vez de este
     private boolean handsPage = false;     // página «Manos y láser»
@@ -135,7 +136,7 @@ final class GameMenuUi implements Link.Listener {
 
     private void render() {
         JSONObject st = Link.I.state();
-        String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false)) + confirmQuit + showGestures + screensPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
+        String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + st.optJSONObject("rec")) + confirmQuit + showGestures + screensPage + recPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
                 + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
                 + selEye + selFps + selMbps + selFov + selFovC + selCodec + selAudio + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
                 + host.isWindowOpen(WindowUi.MONITOR_ID) + host.isDesktopOpen() + calMsg;
@@ -143,16 +144,31 @@ final class GameMenuUi implements Link.Listener {
         drawnKey = key;
         head.removeAllViews(); left.removeAllViews(); right.removeAllViews();
 
+        JSONObject rec = st == null ? null : st.optJSONObject("rec");
+        boolean recActive = rec != null && rec.optBoolean("active", false);
+        int recElapsed = rec == null ? 0 : rec.optInt("elapsed", 0);
+
         // Arriba
-        if (screensPage || handsPage || gesturesPage || advPage) {
+        if (screensPage || recPage || handsPage || gesturesPage || advPage) {
             TextView back = Ui.pill(ctx, I18n.t("‹ Volver"));
-            back.setOnClickListener(v -> { if (gesturesPage) { gesturesPage = false; handsPage = true; } else { screensPage = false; handsPage = false; advPage = false; } drawnKey = ""; render(); slide(-1); });
+            back.setOnClickListener(v -> { if (gesturesPage) { gesturesPage = false; handsPage = true; } else { screensPage = false; recPage = false; handsPage = false; advPage = false; } drawnKey = ""; render(); slide(-1); });
             head.addView(back);
-            TextView title = Ui.label(ctx, "  " + I18n.t(advPage ? "Avanzado" : gesturesPage ? "Gestos de las manos" : handsPage ? "Manos y láser" : "Ventanas y pantallas"), 28, Ui.TEXT, true);
+            TextView title = Ui.label(ctx, "  " + I18n.t(recPage ? "Grabación" : advPage ? "Avanzado" : gesturesPage ? "Gestos de las manos" : handsPage ? "Manos y láser" : "Ventanas y pantallas"), 28, Ui.TEXT, true);
             head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
             TextView title = Ui.label(ctx, I18n.t("Juego en curso"), 28, Ui.TEXT, true);
             head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView recBtn = Ui.pill(ctx, recActive ? ("■ " + formatRecTime(recElapsed)) : I18n.t("● Grabar"));
+            if (recActive) {
+                recBtn.setBackground(Ui.hoverable(ctx, Color.argb(230, 215, 45, 55), 999, false));
+                recBtn.setTextColor(Color.WHITE);
+            }
+            recBtn.setOnClickListener(v -> {
+                Link.I.send("{\"type\":\"rec\",\"recAction\":\"" + (recActive ? "stop" : "start") + "\"}");
+                drawnKey = "";
+                recBtn.postDelayed(this::render, 250);
+            });
+            head.addView(recBtn);
             TextView quit = Ui.pill(ctx, confirmQuit ? I18n.t("Tocá de nuevo para cerrar") : I18n.t("Cerrar el juego"));
             if (confirmQuit) quit.setTextColor(Ui.ACCENT_TEXT);
             quit.setOnClickListener(v -> {
@@ -161,7 +177,9 @@ final class GameMenuUi implements Link.Listener {
                 Link.I.send("{\"type\":\"quitgame\"}");
                 host.closeGameMenu();
             });
-            head.addView(quit);
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            qlp.leftMargin = dp(ctx, 12);
+            head.addView(quit, qlp);
             TextView deskBtn = Ui.pill(ctx, I18n.t(host.isDesktopOpen() ? "Ocultar escritorio" : "Escritorio Mac"));
             deskBtn.setOnClickListener(v -> { host.toggleDesktop(); drawnKey = ""; render(); });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -186,11 +204,12 @@ final class GameMenuUi implements Link.Listener {
         head.addView(resume, rlp);
 
         if (screensPage) { renderScreens(st); return; }
+        if (recPage) { renderRecording(st); return; }
         if (advPage) { renderAdvanced(st); return; }
         if (gesturesPage) { renderGestures(); return; }
         if (handsPage) { renderHands(); return; }
 
-        // Izquierda: ventanas y pantallas (en su propia página) y ajustes
+        // Izquierda: ventanas y pantallas (en su propia página), grabación y ajustes
         list = left;
         int open = 0, total = 0;
         if (st != null) {
@@ -202,6 +221,25 @@ final class GameMenuUi implements Link.Listener {
         }
         if (host.isWindowOpen(WindowUi.MONITOR_ID)) open++;
         left.addView(Ui.section(ctx, I18n.t("Tu Mac")));
+        {
+            String rRes = rec == null ? "1080p" : rec.optString("res", "1080p");
+            int rFps = rec == null ? 60 : rec.optInt("fps", 60);
+            int rMbps = rec == null ? 25 : rec.optInt("mbps", 25);
+            String fpsTxt = rFps == 0 ? I18n.t("Nativo") : (rFps + " fps");
+            String recSub = st == null
+                    ? I18n.t("Sin conexión con la Mac")
+                    : recActive
+                        ? (I18n.t("Grabando · ") + formatRecTime(recElapsed) + " · " + rRes + " " + fpsTxt)
+                        : (rRes + " · " + fpsTxt + " · " + rMbps + " Mbps · " + I18n.t("Se guarda en la Mac"));
+            LinearLayout recRow = Ui.row(ctx, "record", I18n.t("Grabar gameplay"), recSub);
+            if (recActive) {
+                TextView badge = Ui.label(ctx, "● " + formatRecTime(recElapsed) + "  ", 15, Color.rgb(255, 95, 100), true);
+                recRow.addView(badge);
+            }
+            recRow.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
+            recRow.setOnClickListener(v -> { recPage = true; drawnKey = ""; render(); slide(1); });
+            left.addView(recRow);
+        }
         LinearLayout nav = Ui.row(ctx, "window", I18n.t("Ventanas y pantallas"),
                 st == null ? I18n.t("Sin conexión con la Mac") : open > 0 ? I18n.t("Abiertas: ") + open : I18n.t("Abrí tu pantalla o una ventana encima del juego"));
         nav.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
@@ -314,6 +352,133 @@ final class GameMenuUi implements Link.Listener {
 
         // Derecha: imagen del juego
         gameQuality(st);
+    }
+
+    private static String formatRecTime(int sec) {
+        int s = Math.max(0, sec);
+        int h = s / 3600, m = (s % 3600) / 60, r = s % 60;
+        return h > 0
+                ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, r)
+                : String.format(java.util.Locale.US, "%02d:%02d", m, r);
+    }
+
+    /// Página «Grabación»: graba directo a un MP4 en la Mac y sincroniza ajustes en vivo con Obelisk FX
+    private void renderRecording(JSONObject st) {
+        list = left;
+        JSONObject rec = st == null ? null : st.optJSONObject("rec");
+        if (st == null || rec == null) {
+            left.addView(Ui.label(ctx, I18n.t("Sin conexión con la Mac"), 15, Ui.TEXT2, false));
+            return;
+        }
+        boolean active = rec.optBoolean("active", false);
+        int elapsed = rec.optInt("elapsed", 0);
+        String res = rec.optString("res", "1080p");
+        int fps = rec.optInt("fps", 60);
+        int mbps = rec.optInt("mbps", 25);
+        String view = rec.optString("view", "left");
+        String codec = rec.optString("codec", "h264");
+        boolean audio = rec.optBoolean("audio", true);
+        boolean mic = rec.optBoolean("mic", false);
+        boolean hud = rec.optBoolean("hud", false);
+        String dir = rec.optString("dir", "");
+        String lastName = rec.optString("lastName", "");
+        String err = rec.optString("error", "");
+
+        // Columna izquierda: control de grabación, carpeta destino y audio
+        left.addView(Ui.section(ctx, I18n.t("Grabación en la Mac")));
+        LinearLayout statusBox = new LinearLayout(ctx);
+        statusBox.setOrientation(LinearLayout.VERTICAL);
+        statusBox.setPadding(dp(ctx, 18), dp(ctx, 14), dp(ctx, 18), dp(ctx, 14));
+        statusBox.setBackground(Ui.hoverable(ctx, Ui.FILL, 20, false));
+        TextView stTitle = Ui.label(ctx,
+                active ? (I18n.t("Grabando · ") + formatRecTime(elapsed)) : I18n.t("Listo para grabar"),
+                18, active ? Color.rgb(255, 95, 100) : Ui.TEXT, true);
+        statusBox.addView(stTitle);
+        String subLine;
+        if (!err.isEmpty()) {
+            subLine = err;
+        } else if (!lastName.isEmpty() && !active) {
+            subLine = I18n.t("Último archivo: ") + lastName;
+        } else {
+            subLine = I18n.t("Se guarda directo como MP4 en tu Mac sin sobrecargar el visor.");
+        }
+        TextView stSub = Ui.label(ctx, subLine, 13, !err.isEmpty() ? Color.rgb(255, 180, 70) : Ui.TEXT2, false);
+        stSub.setPadding(0, dp(ctx, 4), 0, dp(ctx, 12));
+        statusBox.addView(stSub);
+
+        TextView actionBtn = active
+                ? Ui.pill(ctx, I18n.t("Detener grabación"))
+                : Ui.primary(ctx, I18n.t("Empezar a grabar"));
+        if (active) {
+            actionBtn.setBackground(Ui.hoverable(ctx, Color.argb(235, 215, 45, 55), 999, false));
+            actionBtn.setTextColor(Color.WHITE);
+        }
+        actionBtn.setGravity(Gravity.CENTER);
+        actionBtn.setOnClickListener(v -> {
+            Link.I.send("{\"type\":\"rec\",\"recAction\":\"" + (active ? "stop" : "start") + "\"}");
+            drawnKey = "";
+            actionBtn.postDelayed(this::render, 250);
+        });
+        statusBox.addView(actionBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sblp.topMargin = dp(ctx, 8);
+        left.addView(statusBox, sblp);
+
+        if (!dir.isEmpty()) {
+            TextView dirLbl = Ui.label(ctx, I18n.t("Carpeta en la Mac: ") + dir + "\n" + I18n.t("Podés cambiar la carpeta desde Obelisk FX › VR › Grabación."), 13, Ui.TEXT2, false);
+            dirLbl.setPadding(dp(ctx, 4), dp(ctx, 8), 0, dp(ctx, 4));
+            left.addView(dirLbl);
+        }
+
+        left.addView(Ui.section(ctx, I18n.t("Audio y superposición")));
+        toggle(I18n.t("Audio del juego"), I18n.t("Graba el sonido estéreo del juego (AAC 192 kbps)"),
+                audio, on -> Link.I.send("{\"type\":\"rec\",\"recAudio\":" + on + "}"));
+        toggle(I18n.t("Micrófono del visor"), I18n.t("Mezcla el micrófono del Quest en la grabación"),
+                mic, on -> Link.I.send("{\"type\":\"rec\",\"recMic\":" + on + "}"));
+        toggle(I18n.t("Mostrar HUD de rendimiento"), I18n.t("Muestra FPS, latencia, Mbps y tiempos en el video (se puede cambiar en vivo)"),
+                hud, on -> Link.I.send("{\"type\":\"rec\",\"recHud\":" + on + "}"));
+
+        // Columna derecha: resolución, fps, bitrate, vista de cámara, códec (sincronizado con Obelisk FX)
+        right.addView(Ui.section(ctx, I18n.t("Ajustes de video")));
+        if (active) {
+            TextView note = Ui.label(ctx, I18n.t("Los cambios de video aplican en la próxima grabación."), 13, Ui.ACCENT_TEXT, false);
+            note.setPadding(dp(ctx, 4), 0, 0, dp(ctx, 4));
+            right.addView(note);
+        }
+
+        final String[] resKeys = {"720p", "1080p", "1440p", "native"};
+        final String[] resLabels = {"720p", "1080p", "1440p", I18n.t("Nativa")};
+        int resIdx = 1;
+        for (int i = 0; i < resKeys.length; i++) if (resKeys[i].equals(res)) resIdx = i;
+        pills(I18n.t("Resolución"), I18n.t("Sincronizada en vivo con Obelisk FX"), resLabels, resIdx,
+                i -> Link.I.send("{\"type\":\"rec\",\"recRes\":\"" + resKeys[i] + "\"}"));
+
+        final int[] fpsVals = {30, 60, 0};
+        final String[] fpsLabels = {"30 fps", "60 fps", I18n.t("Nativo")};
+        int fpsIdx = 1;
+        for (int i = 0; i < fpsVals.length; i++) if (fpsVals[i] == fps) fpsIdx = i;
+        pills(I18n.t("Cuadros por segundo"), I18n.t("60 fps recomendado · Nativo graba cada cuadro del juego"), fpsLabels, fpsIdx,
+                i -> Link.I.send("{\"type\":\"rec\",\"recFps\":" + fpsVals[i] + "}"));
+
+        final int[] mbpsVals = {15, 25, 40, 60};
+        final String[] mbpsLabels = {"15 Mbps", "25 Mbps", "40 Mbps", "60 Mbps"};
+        int mbpsIdx = -1;
+        for (int i = 0; i < mbpsVals.length; i++) if (mbpsVals[i] == mbps) mbpsIdx = i;
+        pills(I18n.t("Bitrate"), I18n.t("Actual: ") + mbps + " Mbps · " + I18n.t("25 Mbps recomendado para 1080p60"), mbpsLabels, mbpsIdx,
+                i -> Link.I.send("{\"type\":\"rec\",\"recMbps\":" + mbpsVals[i] + "}"));
+
+        final String[] viewKeys = {"left", "right", "leftFull", "sbs"};
+        final String[] viewLabels = {I18n.t("Izq 16:9"), I18n.t("Der 16:9"), I18n.t("Izq completo"), "3D SBS"};
+        int viewIdx = 0;
+        for (int i = 0; i < viewKeys.length; i++) if (viewKeys[i].equals(view)) viewIdx = i;
+        pills(I18n.t("Vista de cámara"), I18n.t("16:9 recorta sin estirar · 3D SBS graba ambos ojos"), viewLabels, viewIdx,
+                i -> Link.I.send("{\"type\":\"rec\",\"recView\":\"" + viewKeys[i] + "\"}"));
+
+        final String[] codecKeys = {"h264", "hevc"};
+        final String[] codecLabels = {"H.264", "HEVC"};
+        int codecIdx = "hevc".equals(codec) ? 1 : 0;
+        pills(I18n.t("Códec"), I18n.t("H.264 compatible con todo · HEVC archivos más livianos"), codecLabels, codecIdx,
+                i -> Link.I.send("{\"type\":\"rec\",\"recCodec\":\"" + codecKeys[i] + "\"}"));
     }
 
     /// Página «Avanzado»: lo de este juego (se guarda en la Mac y se usa la próxima vez que lo abras)
