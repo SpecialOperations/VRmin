@@ -70,6 +70,8 @@ final class MenuUi implements Link.Listener {
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
         default void setDeskSharpen(boolean on) { }
+        default void setWayvrDeskAudio(int mode) { }
+        default void setWayvrEnabled(boolean on) { }
         default void setCableOnly(boolean on) { }
         default void applyGestures() { }
         default void setHandMove(boolean on) { }
@@ -672,7 +674,7 @@ final class MenuUi implements Link.Listener {
     public void onConnection(boolean connected, String name) {
         setFooter(connected ? I18n.t("Conectado a ") + name : I18n.t("Sin conexión"), connected);
         if (connected && tab == TAB_MACS) setTab(TAB_DESK);
-        if (connected) sendDeskCfg();
+        if (connected) sendDeskCfg(false);
         // La pantalla principal se conecta sola: el menú queda abierto y el botón del menú la muestra
         if (connected && !compact && !deskShowing) { keepMenu = true; Link.I.send("{\"type\":\"desk\",\"on\":true}"); }
         if (connected && host.inVR() && mode3D() == 1)
@@ -1333,10 +1335,18 @@ final class MenuUi implements Link.Listener {
         render();
     }
 
-    /// Ajustes del escritorio: se mandan al conectar y cada vez que cambian (se aplican al instante)
-    void sendDeskCfg() {
-        Link.I.send("{\"type\":\"deskcfg\",\"maxw\":" + prefs().getInt("deskMaxW", 2560) + ",\"fps\":" + prefs().getInt("deskFps", 60)
-                + ",\"mbps\":" + prefs().getInt("deskMbps", 20) + ",\"audio\":\"" + prefs().getString("deskAudio", "mac") + "\"}");
+    /// Ajustes del escritorio: se mandan al conectar y cada vez que cambian (se aplican al instante).
+    /// Only include "audio" when explicitly changed by the user so reconnecting never clobbers Obelisk's Mac Desktop Audio setting.
+    void sendDeskCfg(boolean includeAudio) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"type\":\"deskcfg\",\"maxw\":").append(prefs().getInt("deskMaxW", 2560))
+          .append(",\"fps\":").append(prefs().getInt("deskFps", 60))
+          .append(",\"mbps\":").append(prefs().getInt("deskMbps", 20));
+        if (includeAudio) {
+            sb.append(",\"audio\":\"").append(prefs().getString("deskAudio", "mac")).append("\"");
+        }
+        sb.append("}");
+        Link.I.send(sb.toString());
     }
 
     // Opciones (lo que se guarda y cómo se muestra — sincronizadas 1:1 con Obelisk FX)
@@ -1542,13 +1552,20 @@ final class MenuUi implements Link.Listener {
                                   : I18n.t("Instalá el driver VRmin Mic en Obelisk FX › VR para usar el micrófono del visor."),
                         micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
             }
-            option(content, I18n.t("Generación de cuadros"), I18n.t("Suaviza los juegos VR si bajan de los Hz del visor"),
-                    new String[]{I18n.t("Apagado"), I18n.t("Automático\nRelleno"), I18n.t("SpaceWarp\nMitad de Hz")},
-                    Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
+            option(content, I18n.t("Audio de escritorio Mac en VR"),
+                    I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
+                    new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
+                    Math.max(0, Math.min(2, prefs().getInt("wayvrDeskAudio", 0))),
                     i -> {
-                        prefs().edit().putInt("frameGen", i).apply();
-                        host.setFrameGen(i);
-                        Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                        host.setWayvrDeskAudio(i);
+                        redraw();
+                    });
+            toggle(content, null, I18n.t("Reloj en la muñeca"),
+                    I18n.t("Muestra el reloj flotante en tu muñeca durante juegos VR"),
+                    prefs().getBoolean("wayvrWatchEnabled", true),
+                    on -> {
+                        host.setWayvrEnabled(on);
+                        redraw();
                     });
             option(content, I18n.t("Arrastre del espacio (Space Drag)"), I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"),
                     new String[]{I18n.t("Apagado"), I18n.t("Stick izquierdo"), I18n.t("Stick derecho")},
@@ -1558,8 +1575,31 @@ final class MenuUi implements Link.Listener {
                         host.setSpaceDrag(i);
                         Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
                     });
-            content.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
-            {
+            content.addView(Ui.section(ctx, I18n.t("Calidad")));
+            navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
+            navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");
+            navRow("advanced", "sliders", I18n.t("Avanzado"), I18n.t("Generación de cuadros, transporte y latencia"));
+            String hostLabel = (online && st.optBoolean("obelisk"))
+                    ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
+                    : I18n.t("VRmin ") + version() + I18n.t(" · Obelisk FX");
+            TextView about = Ui.label(ctx, hostLabel, 13, Ui.TEXT3, false);
+            about.setPadding(dp(ctx, 6), dp(ctx, 26), 0, 0);
+            content.addView(about);
+            return;
+        }
+
+        switch (setPage) {
+            case "advanced": {
+                pageHeader(I18n.t("Avanzado"), I18n.t("Generación de cuadros, transporte y latencia"));
+                option(content, I18n.t("Generación de cuadros"), I18n.t("Suaviza los juegos VR si bajan de los Hz del visor"),
+                        new String[]{I18n.t("Apagado"), I18n.t("Automático\nRelleno"), I18n.t("SpaceWarp\nMitad de Hz")},
+                        Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
+                        i -> {
+                            prefs().edit().putInt("frameGen", i).apply();
+                            host.setFrameGen(i);
+                            Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                        });
+                content.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
                 String tr = prefs().getString("transport", "auto");
                 int trIdx = "tcp".equals(tr) ? 2 : "udp".equals(tr) ? 1 : 0;
                 option(content, I18n.t("Transporte de video"), I18n.t("UDP+FEC+LTR elimina cortes en Wi-Fi sin esperar retransmisiones TCP."),
@@ -1592,20 +1632,8 @@ final class MenuUi implements Link.Listener {
                             host.setDeskSharpen(on);
                             Link.I.send("{\"type\":\"pref\",\"deskSharpen\":" + on + "}");
                         });
+                break;
             }
-            content.addView(Ui.section(ctx, I18n.t("Calidad")));
-            navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
-            navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");
-            String hostLabel = (online && st.optBoolean("obelisk"))
-                    ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
-                    : I18n.t("VRmin ") + version() + I18n.t(" · Obelisk FX");
-            TextView about = Ui.label(ctx, hostLabel, 13, Ui.TEXT3, false);
-            about.setPadding(dp(ctx, 6), dp(ctx, 26), 0, 0);
-            content.addView(about);
-            return;
-        }
-
-        switch (setPage) {
             case "quick": {
                 pageHeader(I18n.t("Ajustes rápidos"), I18n.t("Los íconos de arriba de todo en Ajustes."));
                 java.util.Set<String> items = quickItems();
@@ -1720,15 +1748,15 @@ final class MenuUi implements Link.Listener {
             case "desk": {
                 pageHeader(I18n.t("Escritorio y ventanas"), online ? I18n.t("Se aplica al instante.") : I18n.t("Se guarda ahora y se aplica al conectarte a la Mac."));
                 option(content, I18n.t("Nitidez"), I18n.t("Ancho máximo de la imagen"), new String[]{I18n.t("1280 px\nNormal"), I18n.t("1920 px\nAlta"), I18n.t("2560 px\nMáxima")}, indexOf(D_MAXW, prefs().getInt("deskMaxW", 2560)),
-                        i -> { prefs().edit().putInt("deskMaxW", D_MAXW[i]).apply(); sendDeskCfg(); });
+                        i -> { prefs().edit().putInt("deskMaxW", D_MAXW[i]).apply(); sendDeskCfg(false); });
                 option(content, I18n.t("Fluidez"), I18n.t("Cuadros por segundo"), new String[]{I18n.t("30 fps\nAhorra"), I18n.t("60 fps\nSuave")}, indexOf(D_FPS, prefs().getInt("deskFps", 60)),
-                        i -> { prefs().edit().putInt("deskFps", D_FPS[i]).apply(); sendDeskCfg(); });
+                        i -> { prefs().edit().putInt("deskFps", D_FPS[i]).apply(); sendDeskCfg(false); });
                 option(content, I18n.t("Calidad de imagen"), null, new String[]{I18n.t("10 Mbps\nBaja"), I18n.t("20 Mbps\nMedia"), I18n.t("30 Mbps\nAlta"), I18n.t("40 Mbps\nMuy alta")}, indexOf(D_MBPS, prefs().getInt("deskMbps", 20)),
-                        i -> { prefs().edit().putInt("deskMbps", D_MBPS[i]).apply(); sendDeskCfg(); });
+                        i -> { prefs().edit().putInt("deskMbps", D_MBPS[i]).apply(); sendDeskCfg(false); });
                 String curA = prefs().getString("deskAudio", "mac");
                 option(content, I18n.t("Sonido de la Mac"), I18n.t("Fuera de los juegos (videos, música…)"), new String[]{audioName(0), audioName(1), audioName(2)},
                         curA.equals("quest") ? 0 : curA.equals("both") ? 2 : 1,
-                        i -> { prefs().edit().putString("deskAudio", AUDIOS[i]).apply(); sendDeskCfg(); });
+                        i -> { prefs().edit().putString("deskAudio", AUDIOS[i]).apply(); sendDeskCfg(true); });
                 break;
             }
 

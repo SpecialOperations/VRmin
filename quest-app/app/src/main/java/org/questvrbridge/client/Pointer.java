@@ -16,8 +16,18 @@ final class Pointer {
     };
 
     static String json(String type, int id, float u, float v, String down, float scroll) {
-        return String.format(Locale.US, "{\"type\":\"%s\"%s,\"u\":%.4f,\"v\":%.4f%s,\"scroll\":%.2f}",
-                type, id >= 0 ? ",\"id\":" + id : "", u, v, down != null ? ",\"down\":" + down : "", scroll);
+        return json(type, id, u, v, down, 0, scroll, 0f);
+    }
+
+    static String json(String type, int id, float u, float v, String down, int btn, float scroll, float scrollX) {
+        return String.format(Locale.US, "{\"type\":\"%s\"%s,\"u\":%.4f,\"v\":%.4f%s%s,\"scroll\":%.2f%s}",
+                type,
+                id >= 0 ? ",\"id\":" + id : "",
+                u, v,
+                down != null ? ",\"down\":" + down : "",
+                btn > 0 ? ",\"btn\":" + btn : "",
+                scroll,
+                Math.abs(scrollX) > 0.01f ? String.format(Locale.US, ",\"scrollX\":%.2f", scrollX) : "");
     }
 
     static void attach(View view, Gate gate, Sender s) {

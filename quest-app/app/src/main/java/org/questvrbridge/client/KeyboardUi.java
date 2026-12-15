@@ -2,6 +2,7 @@ package org.questvrbridge.client;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,19 +16,26 @@ import org.json.JSONObject;
 import static org.questvrbridge.client.Ui.dp;
 
 /**
- * Teclado virtual para escribir en la Mac (en español: con ñ y tildes).
- * Lo que se toca se manda a la Mac como texto (no depende de la distribución de su teclado);
- * las teclas especiales (borrar, enter, flechas…) y los atajos (⌘C, ⌘V…) van como teclas.
+ * XSOverlay-styled floating virtual keyboard for typing on Mac (EN/ES layouts, accents, macOS
+ * shortcuts, and media keys). Styled in matte obsidian dark with XSOverlay Cyan active states.
  */
 final class KeyboardUi {
     interface Host { void closeKeyboard(); }
+
+    private static final int COL_BG       = Color.argb(242, 17, 19, 25);   // #F2111319
+    private static final int COL_BORDER   = Color.argb(56, 255, 255, 255);
+    private static final int COL_KEY      = Color.argb(255, 30, 34, 46);   // #1E222E
+    private static final int COL_KEY_MOD  = Color.argb(255, 42, 48, 64);   // #2A3040
+    private static final int COL_CYAN     = Color.rgb(0, 209, 255);        // #00D1FF
+    private static final int COL_DARK_TXT = Color.rgb(10, 14, 20);
+    private static final int COL_RED      = Color.rgb(239, 68, 68);
 
     private final Context ctx;
     private final Host host;
     private final FrameLayout root;
     private final LinearLayout rows;
     private boolean shift = false, caps = false, symbols = false;
-    private String accent = null;   // tilde pendiente: la próxima vocal sale con tilde
+    private String accent = null;
     private long lastShift = 0;
 
     KeyboardUi(Context c, Host h) {
@@ -36,7 +44,11 @@ final class KeyboardUi {
         root.setBackgroundColor(Color.TRANSPARENT);
         rows = new LinearLayout(c);
         rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setBackground(Ui.glass(c, 26, 240));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(COL_BG);
+        bg.setCornerRadius(dp(c, 14));
+        bg.setStroke(dp(c, 1), COL_BORDER);
+        rows.setBackground(bg);
         rows.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 14));
         root.addView(rows, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         render();
@@ -44,7 +56,12 @@ final class KeyboardUi {
 
     View view() { return root; }
 
-    private static final String[][] LETTERS = {
+    private static final String[][] LETTERS_EN = {
+            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
+            {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
+            {"a", "s", "d", "f", "g", "h", "j", "k", "l", "'"},
+            {"z", "x", "c", "v", "b", "n", "m", ",", ".", "/"}};
+    private static final String[][] LETTERS_ES = {
             {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
             {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
             {"a", "s", "d", "f", "g", "h", "j", "k", "l", "ñ"},
@@ -67,7 +84,6 @@ final class KeyboardUi {
         } catch (Exception ignored) { }
     }
 
-    /// Letra con tilde si había una pendiente (á é í ó ú, ü con diéresis)
     private String withAccent(String ch) {
         if (accent == null) return ch;
         String a = accent; accent = null;
@@ -86,10 +102,10 @@ final class KeyboardUi {
         else if (had) render();
     }
 
-    private TextView keyView(String label, float weight, boolean dark, Runnable act) {
-        TextView k = Ui.label(ctx, label, label.length() > 2 ? 15 : 21, Ui.TEXT, true);
+    private TextView keyView(String label, float weight, boolean mod, Runnable act) {
+        TextView k = Ui.label(ctx, label, label.length() > 2 ? 15 : 21, Color.WHITE, true);
         k.setGravity(Gravity.CENTER);
-        k.setBackground(Ui.hoverable(ctx, dark ? Color.argb(70, 255, 255, 255) : Color.argb(34, 255, 255, 255), 10, false));
+        k.setBackground(Ui.hoverable(ctx, mod ? COL_KEY_MOD : COL_KEY, 8, false));
         k.setClickable(true);
         k.setOnClickListener(v -> act.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(ctx, 54), weight);
@@ -107,21 +123,26 @@ final class KeyboardUi {
 
     private void render() {
         rows.removeAllViews();
-        // Fila de arriba: Esc, Tab, atajos y cerrar
+        boolean en = I18n.english();
+        // Top utility row: Esc, Tab, Mac shortcuts, media/volume, and close
         LinearLayout top = row();
-        top.addView(keyView("Esc", 1, true, () -> key("escape")));
-        top.addView(keyView("Tab", 1, true, () -> key("tab")));
-        top.addView(keyView("⌘A", 1, true, () -> key("a", "cmd")));
-        top.addView(keyView("⌘C", 1, true, () -> key("c", "cmd")));
-        top.addView(keyView("⌘V", 1, true, () -> key("v", "cmd")));
-        top.addView(keyView("⌘X", 1, true, () -> key("x", "cmd")));
-        top.addView(keyView("⌘Z", 1, true, () -> key("z", "cmd")));
+        top.addView(keyView("Esc", 1f, true, () -> key("escape")));
+        top.addView(keyView("Tab", 1f, true, () -> key("tab")));
+        top.addView(keyView("⌘Tab", 1.15f, true, () -> key("tab", "cmd")));
+        top.addView(keyView("⌘Spc", 1.15f, true, () -> key("space", "cmd")));
+        top.addView(keyView("⌘C", 0.95f, true, () -> key("c", "cmd")));
+        top.addView(keyView("⌘V", 0.95f, true, () -> key("v", "cmd")));
+        top.addView(keyView("⌘Z", 0.95f, true, () -> key("z", "cmd")));
+        top.addView(keyView("⏯", 0.9f, true, () -> key("playpause")));
+        top.addView(keyView("🔉", 0.9f, true, () -> key("voldown")));
+        top.addView(keyView("🔊", 0.9f, true, () -> key("volup")));
         TextView close = keyView("✕", 1f, true, host::closeKeyboard);
-        close.setTextColor(Ui.ACCENT_TEXT);
-        close.setTextSize(24);
+        close.setBackground(Ui.hoverable(ctx, Color.argb(56, 239, 68, 68), 8, false));
+        close.setTextColor(COL_RED);
+        close.setTextSize(22);
         top.addView(close);
 
-        String[][] set = symbols ? SYMBOLS : LETTERS;
+        String[][] set = symbols ? SYMBOLS : (en ? LETTERS_EN : LETTERS_ES);
         for (int r = 0; r < set.length; r++) {
             LinearLayout row = row();
             if (r == 3 && !symbols) {
@@ -134,7 +155,10 @@ final class KeyboardUi {
                     lastShift = now;
                     render();
                 });
-                if (shift || caps) { sh.setBackground(Ui.hoverable(ctx, Ui.ACCENT, 10, false)); sh.setTextColor(Ui.ACCENT_DARK); }
+                if (shift || caps) {
+                    sh.setBackground(Ui.hoverable(ctx, COL_CYAN, 8, false));
+                    sh.setTextColor(COL_DARK_TXT);
+                }
                 row.addView(sh);
             }
             for (String ch : set[r]) {
@@ -142,13 +166,25 @@ final class KeyboardUi {
                 row.addView(keyView(shown, 1, false, () -> tap(ch)));
             }
             if (r == 0) row.addView(keyView("⌫", 1.4f, true, () -> { accent = null; key("delete"); }));
-            if (r == 2) row.addView(keyView("´", 1, accent != null, () -> { accent = accent == null ? "´" : null; render(); }));
-            if (r == 1) row.addView(keyView("⏎", 1.4f, true, () -> key("return")));
+            if (r == 2) {
+                if (en) row.addView(keyView(";", 1, false, () -> tap(";")));
+                else {
+                    TextView ac = keyView("´", 1, accent != null, () -> { accent = accent == null ? "´" : null; render(); });
+                    if (accent != null) { ac.setBackground(Ui.hoverable(ctx, COL_CYAN, 8, false)); ac.setTextColor(COL_DARK_TXT); }
+                    row.addView(ac);
+                }
+            }
+            if (r == 1) {
+                TextView ret = keyView("⏎", 1.4f, true, () -> key("return"));
+                ret.setTextColor(COL_CYAN);
+                row.addView(ret);
+            }
         }
         LinearLayout bottom = row();
         bottom.addView(keyView(symbols ? "abc" : "#+=", 1.4f, true, () -> { symbols = !symbols; render(); }));
+        bottom.addView(keyView("⌘A", 1, true, () -> key("a", "cmd")));
         bottom.addView(keyView("@", 1, false, () -> text("@")));
-        bottom.addView(keyView(I18n.t("espacio"), 5, false, () -> { accent = null; text(" "); }));
+        bottom.addView(keyView(I18n.t("espacio"), 4.2f, false, () -> { accent = null; text(" "); }));
         bottom.addView(keyView("←", 1, true, () -> key("left")));
         bottom.addView(keyView("↑", 1, true, () -> key("up")));
         bottom.addView(keyView("↓", 1, true, () -> key("down")));

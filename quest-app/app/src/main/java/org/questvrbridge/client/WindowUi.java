@@ -116,6 +116,26 @@ final class WindowUi implements Link.Listener {
 
     View view() { return root; }
 
+    /** Handles WayVR secondary mouse buttons (11/12/13=right, 21/22/23=middle) and horizontal scroll (6). */
+    void onExtraPointer(int action, float u, float v, float scroll) {
+        int rw = root.getWidth(), rh = root.getHeight();
+        int fw = frame.getWidth(), fh = frame.getHeight();
+        float fu = u, fv = v;
+        if (rw > 0 && rh > 0 && fw > 0 && fh > 0) {
+            fu = Math.max(0f, Math.min(1f, (u * rw - frame.getLeft()) / (float) fw));
+            fv = Math.max(0f, Math.min(1f, (v * rh - frame.getTop()) / (float) fh));
+        }
+        switch (action) {
+            case 11: Link.I.send(Pointer.json("wmouse", id, fu, fv, "true", 1, 0f, 0f)); break;
+            case 12: Link.I.send(Pointer.json("wmouse", id, fu, fv, null, 1, 0f, 0f)); break;
+            case 13: Link.I.send(Pointer.json("wmouse", id, fu, fv, "false", 1, 0f, 0f)); break;
+            case 21: Link.I.send(Pointer.json("wmouse", id, fu, fv, "true", 2, 0f, 0f)); break;
+            case 22: Link.I.send(Pointer.json("wmouse", id, fu, fv, null, 2, 0f, 0f)); break;
+            case 23: Link.I.send(Pointer.json("wmouse", id, fu, fv, "false", 2, 0f, 0f)); break;
+            case 6:  Link.I.send(Pointer.json("wmouse", id, fu, fv, null, 0, 0f, scroll)); break;
+        }
+    }
+
     private void paintLock() { Icons.on(lockButton, locked ? "lock" : "unlock", 22); }
 
     boolean canLock() { return !isDisplay(id); }

@@ -915,5 +915,13 @@ final class I18nEn {
         m.put("16:9 recorta sin estirar · 3D SBS graba ambos ojos", "16:9 crops cleanly without stretching · 3D SBS records both eyes");
         m.put("Códec", "Codec");
         m.put("H.264 compatible con todo · HEVC archivos más livianos", "H.264 plays everywhere · HEVC makes smaller files");
+        m.put("Audio de escritorio Mac en VR", "Mac Desktop Audio in VR");
+        m.put("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego", "Mixes Mac apps (Discord, YouTube, Spotify) into your Quest alongside VR games");
+        m.put("Mezclar en Quest", "Mix into Quest");
+        m.put("Quest y Mac", "Quest & Mac");
+        m.put("Reloj en la muñeca", "Wristwatch");
+        m.put("Muestra el reloj flotante en tu muñeca durante juegos VR", "Shows the floating wristwatch on your wrist during VR games");
+        m.put("Generación de cuadros, transporte y latencia", "Frame generation, transport & latency");
+        m.put("Escala, generación de cuadros, transporte y latencia", "Render scale, frame gen, transport & latency");
     }
 }

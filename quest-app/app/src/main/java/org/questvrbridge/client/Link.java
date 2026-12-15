@@ -34,6 +34,8 @@ final class Link {
         default void onMacs(java.util.List<Mac> macs) { }
         /** La Mac pide el código de emparejado (wrong: el que se escribió no era). */
         default void onPairing(String mac, boolean wrong) { }
+        /** XSOverlay-compatible floating notification toast from Mac / UDP 42069. */
+        default void onToast(JSONObject o) { }
     }
 
     static final Link I = new Link();
@@ -489,6 +491,10 @@ final class Link {
         try {
             JSONObject o = new JSONObject(t);
             if ("auth".equals(o.optString("type"))) { onAuth(o); return; }
+            if ("xstoast".equals(o.optString("type"))) {
+                ui.post(() -> { for (Listener l : listeners) l.onToast(o); });
+                return;
+            }
             if (!"lobby2d".equals(o.optString("type"))) return;
             lastState = o;
             ui.post(() -> { for (Listener l : listeners) l.onState(o); });

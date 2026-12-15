@@ -38,6 +38,8 @@ final class GameMenuUi implements Link.Listener {
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
         default void setDeskSharpen(boolean on) { }
+        default void setWayvrDeskAudio(int mode) { }
+        default void setWayvrEnabled(boolean on) { }
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
@@ -137,7 +139,9 @@ final class GameMenuUi implements Link.Listener {
     private void render() {
         JSONObject st = Link.I.state();
         String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + st.optJSONObject("rec")) + confirmQuit + showGestures + screensPage + recPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
-                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0) + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
+                + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0)
+                + prefs().getInt("wayvrDeskAudio", 0) + prefs().getBoolean("wayvrWatchEnabled", true) + prefs().getString("transport", "auto") + prefs().getBoolean("abr", true) + prefs().getBoolean("displayLock", true) + prefs().getBoolean("deskSharpen", true)
+                + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
                 + selEye + selFps + selMbps + selFov + selFovC + selCodec + selAudio + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
                 + host.isWindowOpen(WindowUi.MONITOR_ID) + host.isDesktopOpen() + calMsg;
         if (key.equals(drawnKey)) return;
@@ -269,14 +273,27 @@ final class GameMenuUi implements Link.Listener {
                               : I18n.t("Instalá VRmin Mic en Obelisk FX › VR"),
                     micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
         }
-        leftPills(I18n.t("Generación de cuadros"), I18n.t("Suaviza el juego si baja de los Hz del visor"),
-                new String[]{I18n.t("Apagado"), I18n.t("Automático"), "SpaceWarp"},
-                Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
-                i -> {
-                    prefs().edit().putInt("frameGen", i).apply();
-                    host.setFrameGen(i);
-                    Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
-                });
+        {
+            int curDeskAudio = Math.max(0, Math.min(2, prefs().getInt("wayvrDeskAudio", 0)));
+            leftPills(I18n.t("Audio de escritorio Mac en VR"),
+                    I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
+                    new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
+                    curDeskAudio,
+                    i -> {
+                        host.setWayvrDeskAudio(i);
+                        drawnKey = "";
+                        render();
+                    });
+            boolean watchOn = prefs().getBoolean("wayvrWatchEnabled", true);
+            toggle(I18n.t("Reloj en la muñeca"),
+                    I18n.t("Muestra el reloj flotante en tu muñeca durante juegos VR"),
+                    watchOn,
+                    on -> {
+                        host.setWayvrEnabled(on);
+                        drawnKey = "";
+                        render();
+                    });
+        }
 
         // Piso y altura de juego (sincronizado con Obelisk FX): Real = piso del visor; metros = elevar sentado
         left.addView(Ui.section(ctx, I18n.t("Piso y altura de juego")));
@@ -321,33 +338,6 @@ final class GameMenuUi implements Link.Listener {
             TextView sh = Ui.label(ctx, I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"), 13, Ui.TEXT2, false);
             sh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
             left.addView(sh);
-        }
-
-        // Transporte y latencia (Tier 2: UDP+FEC+LTR, ABR, Display Lock)
-        left.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
-        {
-            android.content.SharedPreferences pr = prefs();
-            String tr = pr.getString("transport", "auto");
-            int trIdx = "tcp".equals(tr) ? 2 : "udp".equals(tr) ? 1 : 0;
-            pills(new String[]{I18n.t("Automático\nUDP+FEC"), "UDP+FEC", "TCP"}, trIdx, i -> {
-                String v = i == 2 ? "tcp" : i == 1 ? "udp" : "auto";
-                pr.edit().putString("transport", v).apply();
-                Link.I.send("{\"type\":\"pref\",\"transport\":\"" + v + "\"}");
-            });
-            boolean abr = pr.getBoolean("abr", true);
-            boolean dl = pr.getBoolean("displayLock", true);
-            pills(new String[]{I18n.t("Tasa de bits adaptable (ABR)") + (abr ? ": ON" : ": OFF")}, 0, i -> {
-                boolean next = !pr.getBoolean("abr", true);
-                pr.edit().putBoolean("abr", next).apply();
-                Link.I.send("{\"type\":\"pref\",\"abr\":" + next + "}");
-                render();
-            });
-            pills(new String[]{I18n.t("Sincronización de pantalla (Display Lock)") + (dl ? ": ON" : ": OFF")}, 0, i -> {
-                boolean next = !pr.getBoolean("displayLock", true);
-                pr.edit().putBoolean("displayLock", next).apply();
-                Link.I.send("{\"type\":\"pref\",\"displayLock\":" + next + "}");
-                render();
-            });
         }
 
         // Derecha: imagen del juego
@@ -532,6 +522,53 @@ final class GameMenuUi implements Link.Listener {
         for (int i = 0; i < fn.length; i++) { fn[i] = MenuUi.ADV_FOVS[i] + "%"; if (MenuUi.ADV_FOVS[i] == fk) fi = i; }
         pills(I18n.t("Campo de visión"), I18n.t("Las esquinas casi no se ven por las lentes: si el juego no las dibuja, rinde más") + again,
                 fn, fi, i -> MenuUi.sendAdv(scope, "fovk", String.valueOf(MenuUi.ADV_FOVS[i] / 100.0)));
+
+        // Generación de cuadros + Transporte y latencia (movidos acá desde los ajustes principales)
+        pills(I18n.t("Generación de cuadros"), I18n.t("Suaviza el juego si baja de los Hz del visor"),
+                new String[]{I18n.t("Apagado"), I18n.t("Automático"), "SpaceWarp"},
+                Math.max(0, Math.min(2, prefs().getInt("frameGen", 0))),
+                i -> {
+                    prefs().edit().putInt("frameGen", i).apply();
+                    host.setFrameGen(i);
+                    Link.I.send("{\"type\":\"pref\",\"frameGen\":" + i + "}");
+                });
+
+        right.addView(Ui.section(ctx, I18n.t("Transporte y latencia")));
+        {
+            android.content.SharedPreferences pr = prefs();
+            String tr = pr.getString("transport", "auto");
+            int trIdx = "tcp".equals(tr) ? 2 : "udp".equals(tr) ? 1 : 0;
+            pills(I18n.t("Transporte de video"), I18n.t("UDP+FEC+LTR elimina cortes en Wi-Fi sin esperar retransmisiones TCP."),
+                    new String[]{I18n.t("Automático\nUDP+FEC"), "UDP+FEC", "TCP"}, trIdx, i -> {
+                        String tv = i == 2 ? "tcp" : i == 1 ? "udp" : "auto";
+                        pr.edit().putString("transport", tv).apply();
+                        Link.I.send("{\"type\":\"pref\",\"transport\":\"" + tv + "\"}");
+                    });
+            list = right;
+            toggle(I18n.t("Tasa de bits adaptable (ABR)"),
+                    I18n.t("Baja la tasa ante congestión Wi-Fi y vuelve a subir cuando la red se calma."),
+                    pr.getBoolean("abr", true),
+                    on -> {
+                        pr.edit().putBoolean("abr", on).apply();
+                        Link.I.send("{\"type\":\"pref\",\"abr\":" + on + "}");
+                    });
+            toggle(I18n.t("Sincronización de pantalla (Display Lock)"),
+                    I18n.t("Alinea la codificación de la Mac con el refresco del visor para bajar latencia."),
+                    pr.getBoolean("displayLock", true),
+                    on -> {
+                        pr.edit().putBoolean("displayLock", on).apply();
+                        Link.I.send("{\"type\":\"pref\",\"displayLock\":" + on + "}");
+                    });
+            toggle(I18n.t("Nitidez de texto en escritorio"),
+                    I18n.t("Aplica nitidez de compositor (Normal Sharpening) en paneles de escritorio y ventanas."),
+                    pr.getBoolean("deskSharpen", true),
+                    on -> {
+                        pr.edit().putBoolean("deskSharpen", on).apply();
+                        host.setDeskSharpen(on);
+                        Link.I.send("{\"type\":\"pref\",\"deskSharpen\":" + on + "}");
+                    });
+            list = left;
+        }
     }
 
     /// Página «Manos y láser»: a la izquierda jugar con las manos y sus gestos; a la derecha el ángulo de las manos del juego
@@ -835,8 +872,8 @@ final class GameMenuUi implements Link.Listener {
             n.setPadding(dp(ctx, 4), 0, 0, dp(ctx, 6));
             right.addView(n);
         }
-        // Avanzado: escala de render, campo de visión y controles de Index de este juego
-        LinearLayout adv = Ui.row(ctx, "sliders", I18n.t("Avanzado"), I18n.t("Escala de render, campo de visión, controles de Index"));
+        // Avanzado: escala de render, campo de visión, generación de cuadros, transporte y controles
+        LinearLayout adv = Ui.row(ctx, "sliders", I18n.t("Avanzado"), I18n.t("Escala, generación de cuadros, transporte y latencia"));
         adv.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
         adv.setOnClickListener(v -> { advPage = true; drawnKey = ""; render(); slide(1); });
         right.addView(adv);
