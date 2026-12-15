@@ -116,7 +116,7 @@ final class WindowUi implements Link.Listener {
 
     View view() { return root; }
 
-    /** Handles WayVR secondary mouse buttons (11/12/13=right, 21/22/23=middle) and horizontal scroll (6). */
+    /** Handles Desktop Overlay secondary mouse buttons (11/12/13=right, 21/22/23=middle) and horizontal scroll (6). */
     void onExtraPointer(int action, float u, float v, float scroll) {
         int rw = root.getWidth(), rh = root.getHeight();
         int fw = frame.getWidth(), fh = frame.getHeight();

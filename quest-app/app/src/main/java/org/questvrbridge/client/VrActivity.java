@@ -98,9 +98,9 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeSetTongueCal(boolean on);
     static native void nativeSetOpenWindows(int count);
     static native void nativeSetGestureMap(int profile, int hand, int[] map);
-    static native void nativeSetWayvrConfig(boolean enabled, int watchHand, int shortcut, float opacity, float defaultCurve);
-    static native void nativeSetWayvrWatchEnabled(boolean on);
-    static native void nativeSetWayvrEditMode(boolean on);
+    static native void nativeSetOverlayConfig(boolean enabled, int watchHand, int shortcut, float opacity, float defaultCurve);
+    static native void nativeSetOverlayWatchEnabled(boolean on);
+    static native void nativeSetOverlayEditMode(boolean on);
     static native void nativeSetPanelHidden(int id, boolean hidden);
     static native void nativeRecenterWorkspace();
     static native float[] nativeGetPanelRelPose(int id);
@@ -163,12 +163,12 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         int zoomP = 0;                // 3D real: cuánto se amplía el video (0 = su tamaño · 100 = ×4)
         boolean inGame;               // se ve durante el juego (abierta desde el menú del juego)
         boolean paused;               // ventana de la sala pausada mientras hay un juego
-        boolean wayvrHidden;          // hidden by Layout Preset switch
-        boolean wayvrPinned = true;   // XSOverlay Pin: stays visible outside Layout Mode
-        boolean wayvrLocked = false;  // XSOverlay Lock: click-through outside Layout Mode
-        int wayvrOpacityPct = -1;     // -1 = inherit global opacity, else 30..100
-        int wayvrFps = 30;            // per-window capture FPS (15, 30, 60)
-        int wayvrAnchor = 0;          // 0=World, 1=Head, 2=L-Hand, 3=R-Hand
+        boolean overlayHidden;          // hidden by Layout Preset switch
+        boolean overlayPinned = true;   // XSOverlay Pin: stays visible outside Layout Mode
+        boolean overlayLocked = false;  // XSOverlay Lock: click-through outside Layout Mode
+        int overlayOpacityPct = -1;     // -1 = inherit global opacity, else 30..100
+        int overlayFps = 30;            // per-window capture FPS (15, 30, 60)
+        int overlayAnchor = 0;          // 0=World, 1=Head, 2=L-Hand, 3=R-Hand
         Runnable xsPaint;             // repaints Pin/Lock indicators on this window's toolbar
         String winApp, winTitle;
         int winW, winH;
@@ -228,8 +228,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         applyGestures();
         nativeSetFrameGen(prefs().getInt("frameGen", 0));
         setLocomotion();
-        initWayvrFromPrefs();
-        // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura / SpaceDrag / Tuning / WayVR desde Obelisk FX
+        initOverlayFromPrefs();
+        // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura / SpaceDrag / Tuning / Desktop Overlay desde Obelisk FX
         final int[] lastRemoteRev = {-1, -1, -1, -1, -1, -1, -1, -1};
         Link.I.addListener(new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
@@ -295,12 +295,12 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         }
                         ed.apply();
                     }
-                    org.json.JSONObject wv = o.optJSONObject("wayvr");
+                    org.json.JSONObject wv = o.optJSONObject("overlay");
                     if (wv != null) {
                         int wRev = wv.optInt("rev", 0);
                         if (wRev > 0 && wRev != lastRemoteRev[7]) {
                             lastRemoteRev[7] = wRev;
-                            ui.post(() -> applyWayvrRemote(wv));
+                            ui.post(() -> applyOverlayRemote(wv));
                         }
                     }
                     AppUpdater.handleState(VrActivity.this, o);
@@ -509,7 +509,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (p == null) return;
         release(p);
         nativeDestroyPanel(KEYBOARD_ID);
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 
     // ------------------------------------------------------------------ juego VR
@@ -533,17 +533,17 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         }
         if (!on) {
             vrSessionStartMs = 0;
-            wayvrSessionRestored = false;
-            saveWayvrLayoutsToPrefs();
+            overlaySessionRestored = false;
+            saveOverlayLayoutsToPrefs();
             closeGameMenuPanel(false);
-            wayvrEditMode = false;
-            nativeSetWayvrEditMode(false);
-            closeWayvrPicker();
+            overlayEditMode = false;
+            nativeSetOverlayEditMode(false);
+            closeOverlayPicker();
             hideXsToast();
-            destroyWayvrWatch();
+            destroyOverlayWatch();
         } else {
             vrSessionStartMs = System.currentTimeMillis();
-            ensureWayvrWatch();
+            ensureOverlayWatch();
             ui.postDelayed(this::maybeRestoreSavedLayoutForSession, 1200);
         }
     }
@@ -571,15 +571,15 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void setSpaceDrag(int mode) { nativeSetSpaceDrag(mode); }
             @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
             @Override public void setDeskSharpen(boolean on) { nativeSetDeskSharpen(on); }
-            @Override public void setWayvrDeskAudio(int mode) { VrActivity.this.setWayvrDeskAudio(mode); }
-            @Override public void setWayvrEnabled(boolean on) { VrActivity.this.setWayvrEnabled(on); }
+            @Override public void setOverlayDeskAudio(int mode) { VrActivity.this.setOverlayDeskAudio(mode); }
+            @Override public void setOverlayWatchEnabled(boolean on) { VrActivity.this.setOverlayWatchEnabled(on); }
             @Override public void applyGestures() { VrActivity.this.applyGestures(); }
             @Override public void handCalibrate(java.util.function.IntConsumer done) { VrActivity.this.handCalibrate(done); }
             @Override public void resetHandCal() { prefs().edit().remove("handCal").remove("handCal2").apply(); applyHandAngles(); }
-            @Override public boolean isDesktopOpen() { return isWayvrDesktopOpen(); }
+            @Override public boolean isDesktopOpen() { return isOverlayDesktopOpen(); }
             @Override public void toggleDesktop() {
-                boolean wasOpen = isWayvrDesktopOpen();
-                toggleWayvrDesktop();
+                boolean wasOpen = isOverlayDesktopOpen();
+                toggleOverlayDesktop();
                 if (!wasOpen) closeGameMenuPanel(true);
             }
             @Override public void toMainMenu() { closeGameMenuPanel(true); nativeExitVR(); }
@@ -603,37 +603,37 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         p.winApp = app; p.winTitle = title; p.winW = w; p.winH = h;
         if (p.paused && p.win != null) { p.win.start(); p.paused = false; }
         p.inGame = true;
-        p.wayvrHidden = false;
-        wayvrSetVisible = true;
+        p.overlayHidden = false;
+        overlaySetVisible = true;
         nativeSetPanelInGame(id, true);
         nativeSetPanelHidden(id, false);
-        nativeSetPanelPinned(id, p.wayvrPinned);
-        nativeSetPanelLocked(id, p.wayvrLocked);
-        nativeSetPanelOpacity(id, p.wayvrOpacityPct < 0 ? -1f : p.wayvrOpacityPct / 100f);
-        nativeSetPanelAnchor(id, p.wayvrAnchor);
+        nativeSetPanelPinned(id, p.overlayPinned);
+        nativeSetPanelLocked(id, p.overlayLocked);
+        nativeSetPanelOpacity(id, p.overlayOpacityPct < 0 ? -1f : p.overlayOpacityPct / 100f);
+        nativeSetPanelAnchor(id, p.overlayAnchor);
         if (p.xsPaint != null) p.xsPaint.run();
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     // ------------------------------------------------------------------ XSOverlay-Inspired In-Game Desktop & Wristwatch
-    private static final int WAYVR_WATCH_ID = 0x2FFFFFD8;
-    private static final int WAYVR_PICKER_ID = 0x2FFFFFD9;
-    private static final int WAYVR_TOAST_ID = 0x2FFFFFDA;
-    private boolean wayvrEnabled = true;
-    private boolean wayvrWatchEnabled = true;
-    private int wayvrWatchHand = 0;         // 0 = left, 1 = right
-    private String wayvrShortcut = "menu2x";
-    private int wayvrOpacity = 100;
-    private int wayvrCurve = 1;             // 0 = flat, 1 = subtle, 2 = curved
-    private int wayvrDeskAudio = 0;
-    private boolean wayvrEditMode = false;  // XSOverlay Layout Mode
-    private int wayvrActiveSet = 0;         // Active Layout Preset (0..2)
-    private boolean wayvrSetVisible = true;
-    private boolean wayvrSessionRestored = false;
+    private static final int OVERLAY_WATCH_ID = 0x2FFFFFD8;
+    private static final int OVERLAY_PICKER_ID = 0x2FFFFFD9;
+    private static final int OVERLAY_TOAST_ID = 0x2FFFFFDA;
+    private boolean overlayEnabled = true;
+    private boolean overlayWatchEnabled = true;
+    private int overlayWatchHand = 0;         // 0 = left, 1 = right
+    private String overlayShortcut = "menu2x";
+    private int overlayOpacity = 100;
+    private int overlayCurve = 1;             // 0 = flat, 1 = subtle, 2 = curved
+    private int overlayDeskAudio = 0;
+    private boolean overlayEditMode = false;  // XSOverlay Layout Mode
+    private int overlayActiveSet = 0;         // Active Layout Preset (0..2)
+    private boolean overlaySetVisible = true;
+    private boolean overlaySessionRestored = false;
     private long vrSessionStartMs = 0;
-    private WayvrWatchUi wayvrWatch;
-    private WayvrPickerUi wayvrPicker;
+    private OverlayWatchUi overlayWatch;
+    private OverlayPickerUi overlayPicker;
     private final Runnable hideXsToastTask = this::hideXsToast;
 
     private static final class SavedWin {
@@ -648,7 +648,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         }
     }
     @SuppressWarnings("unchecked")
-    private final java.util.List<SavedWin>[] wayvrSets = new java.util.List[] {
+    private final java.util.List<SavedWin>[] overlaySets = new java.util.List[] {
         new java.util.ArrayList<SavedWin>(), new java.util.ArrayList<SavedWin>(), new java.util.ArrayList<SavedWin>()
     };
 
@@ -662,29 +662,29 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         return c == 2 ? 0.62f : c == 1 ? 0.30f : 0.0f;
     }
 
-    private void initWayvrFromPrefs() {
+    private void initOverlayFromPrefs() {
         android.content.SharedPreferences pr = prefs();
-        wayvrEnabled = pr.getBoolean("wayvrEnabled", true);
-        wayvrWatchEnabled = pr.getBoolean("wayvrWatchEnabled", true);
-        wayvrWatchHand = pr.getInt("wayvrWatchHand", 0);
-        wayvrShortcut = pr.getString("wayvrShortcut", "menu2x");
-        wayvrOpacity = Math.max(50, Math.min(100, pr.getInt("wayvrOpacity", 100)));
-        wayvrCurve = Math.max(0, Math.min(2, pr.getInt("wayvrCurve", 1)));
-        wayvrDeskAudio = Math.max(0, Math.min(2, pr.getInt("wayvrDeskAudio", 0)));
-        loadWayvrLayoutsFromPrefs();
-        pushWayvrConfigNative();
+        overlayEnabled = pr.getBoolean("overlayEnabled", true);
+        overlayWatchEnabled = pr.getBoolean("overlayWatchEnabled", true);
+        overlayWatchHand = pr.getInt("overlayWatchHand", 0);
+        overlayShortcut = pr.getString("overlayShortcut", "menu2x");
+        overlayOpacity = Math.max(50, Math.min(100, pr.getInt("overlayOpacity", 100)));
+        overlayCurve = Math.max(0, Math.min(2, pr.getInt("overlayCurve", 1)));
+        overlayDeskAudio = Math.max(0, Math.min(2, pr.getInt("overlayDeskAudio", 0)));
+        loadOverlayLayoutsFromPrefs();
+        pushOverlayConfigNative();
     }
 
-    private void loadWayvrLayoutsFromPrefs() {
-        String raw = prefs().getString("wayvrLayoutsV1", null);
+    private void loadOverlayLayoutsFromPrefs() {
+        String raw = prefs().getString("overlayLayoutsV1", null);
         if (raw == null || raw.isEmpty()) return;
         try {
             org.json.JSONObject root = new org.json.JSONObject(raw);
-            wayvrActiveSet = Math.max(0, Math.min(2, root.optInt("activeSet", 0)));
+            overlayActiveSet = Math.max(0, Math.min(2, root.optInt("activeSet", 0)));
             org.json.JSONArray sets = root.optJSONArray("sets");
             if (sets == null) return;
             for (int i = 0; i < Math.min(3, sets.length()); i++) {
-                wayvrSets[i].clear();
+                overlaySets[i].clear();
                 org.json.JSONArray arr = sets.optJSONArray(i);
                 if (arr == null) continue;
                 for (int j = 0; j < arr.length(); j++) {
@@ -696,7 +696,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         rp = new float[5];
                         for (int k = 0; k < 5; k++) rp[k] = (float) pa.optDouble(k, 0.0);
                     }
-                    wayvrSets[i].add(new SavedWin(
+                    overlaySets[i].add(new SavedWin(
                         o.optInt("id", 0),
                         o.optBoolean("main", false),
                         o.optString("app", "Mac"),
@@ -715,15 +715,15 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         } catch (Throwable ignored) { }
     }
 
-    private void saveWayvrLayoutsToPrefs() {
-        if (inGameNow && wayvrSessionRestored) snapshotActiveSet();
+    private void saveOverlayLayoutsToPrefs() {
+        if (inGameNow && overlaySessionRestored) snapshotActiveSet();
         try {
             org.json.JSONObject root = new org.json.JSONObject();
-            root.put("activeSet", wayvrActiveSet);
+            root.put("activeSet", overlayActiveSet);
             org.json.JSONArray sets = new org.json.JSONArray();
             for (int i = 0; i < 3; i++) {
                 org.json.JSONArray arr = new org.json.JSONArray();
-                for (SavedWin sw : wayvrSets[i]) {
+                for (SavedWin sw : overlaySets[i]) {
                     org.json.JSONObject o = new org.json.JSONObject();
                     o.put("id", sw.id);
                     o.put("main", sw.isMainDisplay);
@@ -746,18 +746,18 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                 sets.put(arr);
             }
             root.put("sets", sets);
-            prefs().edit().putString("wayvrLayoutsV1", root.toString()).apply();
+            prefs().edit().putString("overlayLayoutsV1", root.toString()).apply();
         } catch (Throwable ignored) { }
     }
 
     private void maybeRestoreSavedLayoutForSession() {
-        if (!inGameNow || !wayvrEnabled || wayvrSessionRestored) return;
+        if (!inGameNow || !overlayEnabled || overlaySessionRestored) return;
         if (Link.I.state() == null) {
             ui.postDelayed(this::maybeRestoreSavedLayoutForSession, 900);
             return;
         }
-        wayvrSessionRestored = true;
-        if (!wayvrSets[wayvrActiveSet].isEmpty()) {
+        overlaySessionRestored = true;
+        if (!overlaySets[overlayActiveSet].isEmpty()) {
             showActiveSet(false);
         }
     }
@@ -800,7 +800,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     }
 
     private void showXsToast(org.json.JSONObject o) {
-        if (!wayvrEnabled || o == null) return;
+        if (!overlayEnabled || o == null) return;
         String title = o.optString("title", "Notification");
         String content = o.optString("content", "");
         String app = o.optString("app", "Obelisk FX");
@@ -808,11 +808,11 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         float opacity = (float) Math.max(0.35, Math.min(1.0, o.optDouble("opacity", 0.96)));
 
         hideXsToast();
-        Panel p = createPanel(WAYVR_TOAST_ID, 460, 126, 0.34f, false);
+        Panel p = createPanel(OVERLAY_TOAST_ID, 460, 126, 0.34f, false);
         if (p == null) return;
         p.inGame = true;
-        nativeSetPanelInGame(WAYVR_TOAST_ID, true);
-        nativeSetPanelOpacity(WAYVR_TOAST_ID, opacity);
+        nativeSetPanelInGame(OVERLAY_TOAST_ID, true);
+        nativeSetPanelOpacity(OVERLAY_TOAST_ID, opacity);
         p.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
 
         Context c = p.pres.getContext();
@@ -863,62 +863,62 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
 
     private void hideXsToast() {
         ui.removeCallbacks(hideXsToastTask);
-        Panel p = panels.remove(WAYVR_TOAST_ID);
-        if (p != null) { release(p); nativeDestroyPanel(WAYVR_TOAST_ID); }
+        Panel p = panels.remove(OVERLAY_TOAST_ID);
+        if (p != null) { release(p); nativeDestroyPanel(OVERLAY_TOAST_ID); }
     }
 
-    private void pushWayvrConfigNative() {
-        nativeSetWayvrConfig(wayvrEnabled, wayvrWatchHand, shortcutCode(wayvrShortcut), wayvrOpacity / 100f, curveAmountFor(wayvrCurve));
-        nativeSetWayvrWatchEnabled(wayvrWatchEnabled);
+    private void pushOverlayConfigNative() {
+        nativeSetOverlayConfig(overlayEnabled, overlayWatchHand, shortcutCode(overlayShortcut), overlayOpacity / 100f, curveAmountFor(overlayCurve));
+        nativeSetOverlayWatchEnabled(overlayWatchEnabled);
     }
 
-    private void applyWayvrRemote(org.json.JSONObject wv) {
-        boolean prevEn = wayvrEnabled;
-        boolean prevWatch = wayvrWatchEnabled;
-        if (wv.has("enabled")) wayvrEnabled = wv.optBoolean("enabled", true);
-        if (wv.has("watchEnabled")) wayvrWatchEnabled = wv.optBoolean("watchEnabled", true);
-        if (wv.has("watchHand")) wayvrWatchHand = Math.max(0, Math.min(1, wv.optInt("watchHand", 0)));
-        if (wv.has("shortcut")) wayvrShortcut = wv.optString("shortcut", "menu2x");
-        if (wv.has("opacity")) wayvrOpacity = Math.max(50, Math.min(100, wv.optInt("opacity", 100)));
-        if (wv.has("curve")) wayvrCurve = Math.max(0, Math.min(2, wv.optInt("curve", 1)));
-        if (wv.has("deskAudio")) wayvrDeskAudio = Math.max(0, Math.min(2, wv.optInt("deskAudio", 0)));
+    private void applyOverlayRemote(org.json.JSONObject wv) {
+        boolean prevEn = overlayEnabled;
+        boolean prevWatch = overlayWatchEnabled;
+        if (wv.has("enabled")) overlayEnabled = wv.optBoolean("enabled", true);
+        if (wv.has("watchEnabled")) overlayWatchEnabled = wv.optBoolean("watchEnabled", true);
+        if (wv.has("watchHand")) overlayWatchHand = Math.max(0, Math.min(1, wv.optInt("watchHand", 0)));
+        if (wv.has("shortcut")) overlayShortcut = wv.optString("shortcut", "menu2x");
+        if (wv.has("opacity")) overlayOpacity = Math.max(50, Math.min(100, wv.optInt("opacity", 100)));
+        if (wv.has("curve")) overlayCurve = Math.max(0, Math.min(2, wv.optInt("curve", 1)));
+        if (wv.has("deskAudio")) overlayDeskAudio = Math.max(0, Math.min(2, wv.optInt("deskAudio", 0)));
         prefs().edit()
-            .putBoolean("wayvrEnabled", wayvrEnabled)
-            .putBoolean("wayvrWatchEnabled", wayvrWatchEnabled)
-            .putInt("wayvrWatchHand", wayvrWatchHand)
-            .putString("wayvrShortcut", wayvrShortcut)
-            .putInt("wayvrOpacity", wayvrOpacity)
-            .putInt("wayvrCurve", wayvrCurve)
-            .putInt("wayvrDeskAudio", wayvrDeskAudio)
-            .putString("deskAudio", wayvrDeskAudio == 1 ? "quest" : wayvrDeskAudio == 2 ? "both" : "mac")
+            .putBoolean("overlayEnabled", overlayEnabled)
+            .putBoolean("overlayWatchEnabled", overlayWatchEnabled)
+            .putInt("overlayWatchHand", overlayWatchHand)
+            .putString("overlayShortcut", overlayShortcut)
+            .putInt("overlayOpacity", overlayOpacity)
+            .putInt("overlayCurve", overlayCurve)
+            .putInt("overlayDeskAudio", overlayDeskAudio)
+            .putString("deskAudio", overlayDeskAudio == 1 ? "quest" : overlayDeskAudio == 2 ? "both" : "mac")
             .apply();
-        pushWayvrConfigNative();
+        pushOverlayConfigNative();
         if (inGameNow) {
-            if (!wayvrEnabled) {
-                setWayvrEditMode(false); closeWayvrPicker(); hideXsToast(); destroyWayvrWatch();
-            } else if (!wayvrWatchEnabled) {
-                destroyWayvrWatch();
+            if (!overlayEnabled) {
+                setOverlayEditMode(false); closeOverlayPicker(); hideXsToast(); destroyOverlayWatch();
+            } else if (!overlayWatchEnabled) {
+                destroyOverlayWatch();
             } else if (!prevEn || !prevWatch) {
-                ensureWayvrWatch();
+                ensureOverlayWatch();
             }
         }
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 
-    private void ensureWayvrWatch() {
-        if (!inGameNow || !wayvrEnabled || !wayvrWatchEnabled || panels.containsKey(WAYVR_WATCH_ID)) return;
-        Panel p = createPanel(WAYVR_WATCH_ID, 560, 330, 0.175f, false);
+    private void ensureOverlayWatch() {
+        if (!inGameNow || !overlayEnabled || !overlayWatchEnabled || panels.containsKey(OVERLAY_WATCH_ID)) return;
+        Panel p = createPanel(OVERLAY_WATCH_ID, 560, 330, 0.175f, false);
         if (p == null) return;
         p.inGame = true;
-        nativeSetPanelInGame(WAYVR_WATCH_ID, true);
+        nativeSetPanelInGame(OVERLAY_WATCH_ID, true);
         p.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        wayvrWatch = new WayvrWatchUi(p.pres.getContext(), new WayvrWatchUi.Host() {
-            @Override public boolean isEditMode() { return wayvrEditMode; }
-            @Override public void toggleEditMode() { setWayvrEditMode(!wayvrEditMode); }
-            @Override public boolean isPickerOpen() { return panels.containsKey(WAYVR_PICKER_ID); }
-            @Override public void togglePicker() { toggleWayvrPicker(); }
+        overlayWatch = new OverlayWatchUi(p.pres.getContext(), new OverlayWatchUi.Host() {
+            @Override public boolean isEditMode() { return overlayEditMode; }
+            @Override public void toggleEditMode() { setOverlayEditMode(!overlayEditMode); }
+            @Override public boolean isPickerOpen() { return panels.containsKey(OVERLAY_PICKER_ID); }
+            @Override public void togglePicker() { toggleOverlayPicker(); }
             @Override public boolean isKeyboardOpen() { return panels.containsKey(KEYBOARD_ID); }
-            @Override public void toggleKeyboard() { toggleKeyboardFor(lastMacPanel); refreshWayvrUi(); }
+            @Override public void toggleKeyboard() { toggleKeyboardFor(lastMacPanel); refreshOverlayUi(); }
             @Override public void toggleRecord() {
                 org.json.JSONObject st = Link.I.state();
                 org.json.JSONObject rec = st != null ? st.optJSONObject("rec") : null;
@@ -936,109 +936,109 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             }
             @Override public long sessionStartMs() { return vrSessionStartMs; }
         });
-        show(p, wayvrWatch.view());
-        wayvrWatch.start();
+        show(p, overlayWatch.view());
+        overlayWatch.start();
     }
 
-    private void destroyWayvrWatch() {
-        Panel p = panels.remove(WAYVR_WATCH_ID);
-        if (wayvrWatch != null) { wayvrWatch.stop(); wayvrWatch = null; }
-        if (p != null) { release(p); nativeDestroyPanel(WAYVR_WATCH_ID); }
+    private void destroyOverlayWatch() {
+        Panel p = panels.remove(OVERLAY_WATCH_ID);
+        if (overlayWatch != null) { overlayWatch.stop(); overlayWatch = null; }
+        if (p != null) { release(p); nativeDestroyPanel(OVERLAY_WATCH_ID); }
     }
 
-    private void openWayvrPicker() {
-        if (panels.containsKey(WAYVR_PICKER_ID)) { refreshWayvrUi(); return; }
-        Panel p = createPanel(WAYVR_PICKER_ID, 560, 520, 0.48f, false);
+    private void openOverlayPicker() {
+        if (panels.containsKey(OVERLAY_PICKER_ID)) { refreshOverlayUi(); return; }
+        Panel p = createPanel(OVERLAY_PICKER_ID, 560, 520, 0.48f, false);
         if (p == null) return;
         p.inGame = true;
-        nativeSetPanelInGame(WAYVR_PICKER_ID, true);
+        nativeSetPanelInGame(OVERLAY_PICKER_ID, true);
         p.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        wayvrPicker = new WayvrPickerUi(p.pres.getContext(), new WayvrPickerUi.Host() {
-            @Override public void closePicker() { closeWayvrPicker(); }
-            @Override public boolean isEditMode() { return wayvrEditMode; }
-            @Override public void setEditMode(boolean on) { setWayvrEditMode(on); }
-            @Override public int activeSet() { return wayvrActiveSet; }
-            @Override public void selectSet(int idx) { selectWayvrSet(idx); }
-            @Override public boolean isDesktopOpen() { return isWayvrDesktopOpen(); }
-            @Override public void toggleDesktop() { toggleWayvrDesktop(); }
+        overlayPicker = new OverlayPickerUi(p.pres.getContext(), new OverlayPickerUi.Host() {
+            @Override public void closePicker() { closeOverlayPicker(); }
+            @Override public boolean isEditMode() { return overlayEditMode; }
+            @Override public void setEditMode(boolean on) { setOverlayEditMode(on); }
+            @Override public int activeSet() { return overlayActiveSet; }
+            @Override public void selectSet(int idx) { selectOverlaySet(idx); }
+            @Override public boolean isDesktopOpen() { return isOverlayDesktopOpen(); }
+            @Override public void toggleDesktop() { toggleOverlayDesktop(); }
             @Override public void recenterWorkspace() { nativeRecenterWorkspace(); }
             @Override public boolean isKeyboardOpen() { return panels.containsKey(KEYBOARD_ID); }
-            @Override public void toggleKeyboard() { toggleKeyboardFor(lastMacPanel); refreshWayvrUi(); }
+            @Override public void toggleKeyboard() { toggleKeyboardFor(lastMacPanel); refreshOverlayUi(); }
             @Override public void clearActiveLayout() { clearActiveLayoutWindows(); }
-            @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame && !q.wayvrHidden; }
+            @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame && !q.overlayHidden; }
             @Override public void toggleGameWindow(int id, String app, String title, int w, int h) {
                 Panel q = panels.get(id);
-                if (q != null && q.inGame && !q.wayvrHidden) { closeWindow(id); saveWayvrLayoutsToPrefs(); }
+                if (q != null && q.inGame && !q.overlayHidden) { closeWindow(id); saveOverlayLayoutsToPrefs(); }
                 else openGameWindow(id, app, title, w, h);
-                refreshWayvrUi();
+                refreshOverlayUi();
             }
-            @Override public java.util.List<WayvrPickerUi.OpenOverlay> openOverlays() { return listOpenInGameOverlays(); }
+            @Override public java.util.List<OverlayPickerUi.OpenOverlay> openOverlays() { return listOpenInGameOverlays(); }
             @Override public void togglePinned(int id) { togglePanelPinned(id); }
             @Override public void toggleLocked(int id) { togglePanelLocked(id); }
             @Override public void adjustOpacity(int id, int deltaPct) { adjustPanelOpacity(id, deltaPct); }
             @Override public void cycleFps(int id) { cyclePanelFps(id); }
             @Override public void cycleAnchor(int id) { cyclePanelAnchor(id); }
-            @Override public void closeOverlay(int id) { closeWindow(id); saveWayvrLayoutsToPrefs(); refreshWayvrUi(); }
-            @Override public int watchHand() { return wayvrWatchHand; }
-            @Override public void setWatchHand(int hand) { onWayvrSwapHand(hand); }
+            @Override public void closeOverlay(int id) { closeWindow(id); saveOverlayLayoutsToPrefs(); refreshOverlayUi(); }
+            @Override public int watchHand() { return overlayWatchHand; }
+            @Override public void setWatchHand(int hand) { onOverlaySwapHand(hand); }
             @Override public void toggleGameMenu() {
                 if (panels.containsKey(GAME_MENU_ID)) closeGameMenuPanel(true);
                 else openGameMenu();
             }
         });
-        show(p, wayvrPicker.view());
-        wayvrPicker.start();
-        refreshWayvrUi();
+        show(p, overlayPicker.view());
+        overlayPicker.start();
+        refreshOverlayUi();
     }
 
-    private void toggleWayvrPicker() {
-        if (panels.containsKey(WAYVR_PICKER_ID)) closeWayvrPicker();
-        else openWayvrPicker();
+    private void toggleOverlayPicker() {
+        if (panels.containsKey(OVERLAY_PICKER_ID)) closeOverlayPicker();
+        else openOverlayPicker();
     }
 
-    private void closeWayvrPicker() {
-        Panel p = panels.remove(WAYVR_PICKER_ID);
-        if (wayvrPicker != null) { wayvrPicker.stop(); wayvrPicker = null; }
-        if (p != null) { release(p); nativeDestroyPanel(WAYVR_PICKER_ID); }
-        refreshWayvrUi();
+    private void closeOverlayPicker() {
+        Panel p = panels.remove(OVERLAY_PICKER_ID);
+        if (overlayPicker != null) { overlayPicker.stop(); overlayPicker = null; }
+        if (p != null) { release(p); nativeDestroyPanel(OVERLAY_PICKER_ID); }
+        refreshOverlayUi();
     }
 
-    private void setWayvrEditMode(boolean on) {
-        wayvrEditMode = on;
-        nativeSetWayvrEditMode(on);
+    private void setOverlayEditMode(boolean on) {
+        overlayEditMode = on;
+        nativeSetOverlayEditMode(on);
         if (on) {
-            wayvrSessionRestored = true;
+            overlaySessionRestored = true;
             // Entering XSOverlay Layout Mode: resume streams for any unpinned windows and open the Layout Toolbar
             for (Panel q : panels.values()) {
-                if (q.win != null && q.inGame && !q.wayvrHidden && q.paused) {
+                if (q.win != null && q.inGame && !q.overlayHidden && q.paused) {
                     q.win.start();
                     q.paused = false;
                 }
             }
-            if (inGameNow) openWayvrPicker();
+            if (inGameNow) openOverlayPicker();
         } else {
             // Exiting XSOverlay Layout Mode: persist layout poses/settings, close Layout Toolbar, pause unpinned streams
-            saveWayvrLayoutsToPrefs();
-            closeWayvrPicker();
+            saveOverlayLayoutsToPrefs();
+            closeOverlayPicker();
             for (Panel q : panels.values()) {
-                if (q.win != null && q.inGame && !q.wayvrHidden && !q.wayvrPinned && !q.paused) {
+                if (q.win != null && q.inGame && !q.overlayHidden && !q.overlayPinned && !q.paused) {
                     q.win.stop();
                     q.paused = true;
                 }
             }
         }
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 
-    private java.util.List<WayvrPickerUi.OpenOverlay> listOpenInGameOverlays() {
-        java.util.ArrayList<WayvrPickerUi.OpenOverlay> out = new java.util.ArrayList<>();
+    private java.util.List<OverlayPickerUi.OpenOverlay> listOpenInGameOverlays() {
+        java.util.ArrayList<OverlayPickerUi.OpenOverlay> out = new java.util.ArrayList<>();
         for (java.util.Map.Entry<Integer, Panel> e : panels.entrySet()) {
             Panel q = e.getValue();
-            if (q.win != null && q.inGame && !q.wayvrHidden) {
+            if (q.win != null && q.inGame && !q.overlayHidden) {
                 String label = (q.winApp != null && !q.winApp.isEmpty()) ? q.winApp : "Mac Screen";
                 if (q.winTitle != null && !q.winTitle.isEmpty() && !q.winTitle.equals(label)) label += " — " + q.winTitle;
-                int effOp = q.wayvrOpacityPct >= 0 ? q.wayvrOpacityPct : wayvrOpacity;
-                out.add(new WayvrPickerUi.OpenOverlay(e.getKey(), label, q.wayvrPinned, q.wayvrLocked, effOp, q.wayvrFps, q.wayvrAnchor));
+                int effOp = q.overlayOpacityPct >= 0 ? q.overlayOpacityPct : overlayOpacity;
+                out.add(new OverlayPickerUi.OpenOverlay(e.getKey(), label, q.overlayPinned, q.overlayLocked, effOp, q.overlayFps, q.overlayAnchor));
             }
         }
         return out;
@@ -1047,123 +1047,123 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     private void togglePanelPinned(int id) {
         Panel q = panels.get(id);
         if (q == null || q.win == null) return;
-        q.wayvrPinned = !q.wayvrPinned;
-        nativeSetPanelPinned(id, q.wayvrPinned);
-        if (!wayvrEditMode) {
-            if (!q.wayvrPinned && !q.paused) { q.win.stop(); q.paused = true; }
-            else if (q.wayvrPinned && q.paused) { q.win.start(); q.paused = false; }
+        q.overlayPinned = !q.overlayPinned;
+        nativeSetPanelPinned(id, q.overlayPinned);
+        if (!overlayEditMode) {
+            if (!q.overlayPinned && !q.paused) { q.win.stop(); q.paused = true; }
+            else if (q.overlayPinned && q.paused) { q.win.start(); q.paused = false; }
         }
         if (q.xsPaint != null) q.xsPaint.run();
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private void togglePanelLocked(int id) {
         Panel q = panels.get(id);
         if (q == null || q.win == null) return;
-        q.wayvrLocked = !q.wayvrLocked;
-        nativeSetPanelLocked(id, q.wayvrLocked);
+        q.overlayLocked = !q.overlayLocked;
+        nativeSetPanelLocked(id, q.overlayLocked);
         if (q.xsPaint != null) q.xsPaint.run();
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private void adjustPanelOpacity(int id, int deltaPct) {
         Panel q = panels.get(id);
         if (q == null || q.win == null) return;
-        int cur = q.wayvrOpacityPct >= 0 ? q.wayvrOpacityPct : wayvrOpacity;
+        int cur = q.overlayOpacityPct >= 0 ? q.overlayOpacityPct : overlayOpacity;
         int next = Math.max(30, Math.min(100, cur + deltaPct));
-        q.wayvrOpacityPct = next;
+        q.overlayOpacityPct = next;
         nativeSetPanelOpacity(id, next / 100f);
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private void cyclePanelFps(int id) {
         Panel q = panels.get(id);
         if (q == null || q.win == null) return;
-        int next = q.wayvrFps <= 15 ? 30 : (q.wayvrFps <= 30 ? 60 : 15);
-        q.wayvrFps = next;
+        int next = q.overlayFps <= 15 ? 30 : (q.overlayFps <= 30 ? 60 : 15);
+        q.overlayFps = next;
         Link.I.send("{\"type\":\"winfps\",\"id\":" + id + ",\"fps\":" + next + "}");
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private void cyclePanelAnchor(int id) {
         Panel q = panels.get(id);
         if (q == null || q.win == null) return;
-        q.wayvrAnchor = (q.wayvrAnchor + 1) % 4; // World -> Head -> L-Hand -> R-Hand
-        nativeSetPanelAnchor(id, q.wayvrAnchor);
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        q.overlayAnchor = (q.overlayAnchor + 1) % 4; // World -> Head -> L-Hand -> R-Hand
+        nativeSetPanelAnchor(id, q.overlayAnchor);
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private void clearActiveLayoutWindows() {
         java.util.ArrayList<Integer> toClose = new java.util.ArrayList<>();
         for (java.util.Map.Entry<Integer, Panel> e : panels.entrySet()) {
             Panel q = e.getValue();
-            if (q.win != null && q.inGame && !q.wayvrHidden) toClose.add(e.getKey());
+            if (q.win != null && q.inGame && !q.overlayHidden) toClose.add(e.getKey());
         }
         for (int id : toClose) closeWindow(id);
-        wayvrSets[wayvrActiveSet].clear();
-        saveWayvrLayoutsToPrefs();
-        refreshWayvrUi();
+        overlaySets[overlayActiveSet].clear();
+        saveOverlayLayoutsToPrefs();
+        refreshOverlayUi();
     }
 
     private boolean hasVisibleInGameMacWin() {
-        for (Panel q : panels.values()) if (q.win != null && q.inGame && !q.wayvrHidden) return true;
+        for (Panel q : panels.values()) if (q.win != null && q.inGame && !q.overlayHidden) return true;
         return false;
     }
 
-    private boolean isWayvrDesktopOpen() {
+    private boolean isOverlayDesktopOpen() {
         org.json.JSONObject st = Link.I.state();
         org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
         if (md == null) return false;
         Panel q = panels.get(md.optInt("id"));
-        return q != null && q.inGame && !q.wayvrHidden;
+        return q != null && q.inGame && !q.overlayHidden;
     }
 
-    private void toggleWayvrDesktop() {
+    private void toggleOverlayDesktop() {
         org.json.JSONObject st = Link.I.state();
         org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
         if (md == null) return;
         int mdId = md.optInt("id");
         if (mdId == 0) return;
         Panel q = panels.get(mdId);
-        if (q != null && q.inGame && !q.wayvrHidden) {
+        if (q != null && q.inGame && !q.overlayHidden) {
             closeWindow(mdId);
-            saveWayvrLayoutsToPrefs();
+            saveOverlayLayoutsToPrefs();
         } else {
             openGameWindow(mdId, md.optString("name", I18n.t("Pantalla principal")), "", md.optInt("w", 1600), md.optInt("h", 1000));
         }
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 
     private void snapshotActiveSet() {
-        java.util.List<SavedWin> list = wayvrSets[wayvrActiveSet];
+        java.util.List<SavedWin> list = overlaySets[overlayActiveSet];
         list.clear();
         org.json.JSONObject st = Link.I.state();
         org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
         int mainDispId = md != null ? md.optInt("id", 0) : 0;
         for (java.util.Map.Entry<Integer, Panel> e : panels.entrySet()) {
             Panel q = e.getValue();
-            if (q.win != null && q.inGame && !q.wayvrHidden) {
+            if (q.win != null && q.inGame && !q.overlayHidden) {
                 int id = e.getKey();
                 float[] rp = nativeGetPanelRelPose(id);
                 list.add(new SavedWin(id, mainDispId != 0 && id == mainDispId,
                         q.winApp != null ? q.winApp : "Mac", q.winTitle != null ? q.winTitle : "",
                         q.winW > 0 ? q.winW : 1600, q.winH > 0 ? q.winH : 1000, rp,
-                        q.wayvrPinned, q.wayvrLocked, q.wayvrOpacityPct, q.wayvrFps, q.wayvrAnchor));
+                        q.overlayPinned, q.overlayLocked, q.overlayOpacityPct, q.overlayFps, q.overlayAnchor));
             }
         }
     }
 
     private void showActiveSet(boolean openDesktopIfEmpty) {
-        java.util.List<SavedWin> list = wayvrSets[wayvrActiveSet];
-        wayvrSetVisible = true;
+        java.util.List<SavedWin> list = overlaySets[overlayActiveSet];
+        overlaySetVisible = true;
         if (list.isEmpty()) {
-            if (openDesktopIfEmpty) toggleWayvrDesktop();
-            refreshWayvrUi();
+            if (openDesktopIfEmpty) toggleOverlayDesktop();
+            refreshOverlayUi();
             return;
         }
         for (SavedWin sw : list) {
@@ -1175,73 +1175,73 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                 q = panels.get(resolvedId);
             } else {
                 q.inGame = true;
-                q.wayvrHidden = false;
+                q.overlayHidden = false;
                 nativeSetPanelInGame(resolvedId, true);
                 nativeSetPanelHidden(resolvedId, false);
             }
             if (q != null) {
-                q.wayvrPinned = sw.pinned;
-                q.wayvrLocked = sw.locked;
-                q.wayvrOpacityPct = sw.opacityPct;
-                q.wayvrFps = sw.fps > 0 ? sw.fps : 30;
-                q.wayvrAnchor = sw.anchorMode;
+                q.overlayPinned = sw.pinned;
+                q.overlayLocked = sw.locked;
+                q.overlayOpacityPct = sw.opacityPct;
+                q.overlayFps = sw.fps > 0 ? sw.fps : 30;
+                q.overlayAnchor = sw.anchorMode;
                 nativeSetPanelPinned(resolvedId, sw.pinned);
                 nativeSetPanelLocked(resolvedId, sw.locked);
                 nativeSetPanelOpacity(resolvedId, sw.opacityPct < 0 ? -1f : sw.opacityPct / 100f);
                 nativeSetPanelAnchor(resolvedId, sw.anchorMode);
-                if (q.wayvrFps != 30) Link.I.send("{\"type\":\"winfps\",\"id\":" + resolvedId + ",\"fps\":" + q.wayvrFps + "}");
-                boolean shouldStream = wayvrEditMode || sw.pinned;
+                if (q.overlayFps != 30) Link.I.send("{\"type\":\"winfps\",\"id\":" + resolvedId + ",\"fps\":" + q.overlayFps + "}");
+                boolean shouldStream = overlayEditMode || sw.pinned;
                 if (shouldStream && q.paused && q.win != null) { q.win.start(); q.paused = false; }
                 else if (!shouldStream && !q.paused && q.win != null) { q.win.stop(); q.paused = true; }
                 if (q.xsPaint != null) q.xsPaint.run();
             }
             if (sw.relPose != null && sw.anchorMode < 2) nativeSetPanelRelPose(resolvedId, sw.relPose);
         }
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 
-    private void selectWayvrSet(int idx) {
-        if (idx < 0 || idx > 2 || idx == wayvrActiveSet) return;
-        wayvrSessionRestored = true;
+    private void selectOverlaySet(int idx) {
+        if (idx < 0 || idx > 2 || idx == overlayActiveSet) return;
+        overlaySessionRestored = true;
         snapshotActiveSet();
         // Hide current preset's windows
         for (java.util.Map.Entry<Integer, Panel> e : panels.entrySet()) {
             Panel q = e.getValue();
-            if (q.win != null && q.inGame && !q.wayvrHidden) {
-                q.wayvrHidden = true;
+            if (q.win != null && q.inGame && !q.overlayHidden) {
+                q.overlayHidden = true;
                 nativeSetPanelHidden(e.getKey(), true);
                 if (!q.paused) { q.win.stop(); q.paused = true; }
             }
         }
-        wayvrActiveSet = idx;
+        overlayActiveSet = idx;
         showActiveSet(false);
-        saveWayvrLayoutsToPrefs();
+        saveOverlayLayoutsToPrefs();
     }
 
-    private void refreshWayvrUi() {
-        if (wayvrWatch != null) wayvrWatch.render();
-        if (wayvrPicker != null) wayvrPicker.render(true);
+    private void refreshOverlayUi() {
+        if (overlayWatch != null) overlayWatch.render();
+        if (overlayPicker != null) overlayPicker.render(true);
     }
 
     /** Called from native OpenXR on XSOverlay Layout Mode shortcut (double-tap Left Menu or Left Y). */
     @SuppressWarnings("unused")
-    void onWayvrToggle() {
+    void onOverlayToggle() {
         runOnUiThread(() -> {
-            if (!inGameNow || !wayvrEnabled) return;
-            setWayvrEditMode(!wayvrEditMode);
+            if (!inGameNow || !overlayEnabled) return;
+            setOverlayEditMode(!overlayEditMode);
         });
     }
 
     /** Called from native OpenXR when the Watch is dragged to the opposite wrist in Layout Mode. */
     @SuppressWarnings("unused")
-    void onWayvrSwapHand(int newHand) {
+    void onOverlaySwapHand(int newHand) {
         runOnUiThread(() -> {
             int h = newHand == 1 ? 1 : 0;
-            wayvrWatchHand = h;
-            prefs().edit().putInt("wayvrWatchHand", h).apply();
-            pushWayvrConfigNative();
-            Link.I.send("{\"type\":\"wayvr\",\"wayvrWatchHand\":" + h + "}");
-            refreshWayvrUi();
+            overlayWatchHand = h;
+            prefs().edit().putInt("overlayWatchHand", h).apply();
+            pushOverlayConfigNative();
+            Link.I.send("{\"type\":\"overlay\",\"overlayWatchHand\":" + h + "}");
+            refreshOverlayUi();
         });
     }
 
@@ -1616,27 +1616,27 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
     @Override public void setDeskSharpen(boolean on) { nativeSetDeskSharpen(on); }
 
-    @Override public void setWayvrDeskAudio(int mode) {
+    @Override public void setOverlayDeskAudio(int mode) {
         int clamped = Math.max(0, Math.min(2, mode));
-        wayvrDeskAudio = clamped;
+        overlayDeskAudio = clamped;
         prefs().edit()
-            .putInt("wayvrDeskAudio", clamped)
+            .putInt("overlayDeskAudio", clamped)
             .putString("deskAudio", clamped == 1 ? "quest" : clamped == 2 ? "both" : "mac")
             .apply();
-        Link.I.send("{\"type\":\"wayvr\",\"wayvrDeskAudio\":" + clamped + "}");
+        Link.I.send("{\"type\":\"overlay\",\"overlayDeskAudio\":" + clamped + "}");
     }
 
-    @Override public void setWayvrEnabled(boolean on) {
-        boolean prevWatch = wayvrWatchEnabled;
-        wayvrWatchEnabled = on;
-        prefs().edit().putBoolean("wayvrWatchEnabled", on).apply();
-        nativeSetWayvrWatchEnabled(on);
-        if (inGameNow && wayvrEnabled) {
-            if (wayvrWatchEnabled && !prevWatch) ensureWayvrWatch();
-            else if (!wayvrWatchEnabled) destroyWayvrWatch();
+    @Override public void setOverlayWatchEnabled(boolean on) {
+        boolean prevWatch = overlayWatchEnabled;
+        overlayWatchEnabled = on;
+        prefs().edit().putBoolean("overlayWatchEnabled", on).apply();
+        nativeSetOverlayWatchEnabled(on);
+        if (inGameNow && overlayEnabled) {
+            if (overlayWatchEnabled && !prevWatch) ensureOverlayWatch();
+            else if (!overlayWatchEnabled) destroyOverlayWatch();
         }
-        Link.I.send("{\"type\":\"wayvr\",\"wayvrWatchEnabled\":" + on + "}");
-        refreshWayvrUi();
+        Link.I.send("{\"type\":\"overlay\",\"overlayWatchEnabled\":" + on + "}");
+        refreshOverlayUi();
     }
     @Override public void setHandMove(boolean on) { nativeSetHandMove(on); }
     @Override public void setCableOnly(boolean on) { nativeSetCableOnly(on); }
@@ -1666,7 +1666,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override
     public void closeAllWindows() {
         for (Integer id : new java.util.ArrayList<>(panels.keySet()))
-            if (id != TV_ID && id != HUD_ID && id != WRIST_ID && id != GAME_MENU_ID && id != WAYVR_WATCH_ID && id != WAYVR_PICKER_ID && id != WAYVR_TOAST_ID && !toolbars.containsValue(id) && !toolbars2.containsValue(id)) closeWindow(id);
+            if (id != TV_ID && id != HUD_ID && id != WRIST_ID && id != GAME_MENU_ID && id != OVERLAY_WATCH_ID && id != OVERLAY_PICKER_ID && id != OVERLAY_TOAST_ID && !toolbars.containsValue(id) && !toolbars2.containsValue(id)) closeWindow(id);
     }
 
     /// Cada ventana de la Mac flota aparte en la sala (si ya está abierta, no se duplica)
@@ -1908,18 +1908,18 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             llp.rightMargin = Ui.dp(top.c, 4);
             top.row.addView(bLock, llp);
             owner.xsPaint = () -> {
-                bPin.setBackground(Ui.hoverable(top.c, owner.wayvrPinned ? XS_CYAN : Color.argb(30, 255, 255, 255), 12, false));
-                bPin.setTextColor(owner.wayvrPinned ? XS_DARK : Ui.TEXT);
-                bLock.setBackground(Ui.hoverable(top.c, owner.wayvrLocked ? XS_AMBER : Color.argb(30, 255, 255, 255), 12, false));
-                bLock.setTextColor(owner.wayvrLocked ? XS_DARK : Ui.TEXT);
+                bPin.setBackground(Ui.hoverable(top.c, owner.overlayPinned ? XS_CYAN : Color.argb(30, 255, 255, 255), 12, false));
+                bPin.setTextColor(owner.overlayPinned ? XS_DARK : Ui.TEXT);
+                bLock.setBackground(Ui.hoverable(top.c, owner.overlayLocked ? XS_AMBER : Color.argb(30, 255, 255, 255), 12, false));
+                bLock.setTextColor(owner.overlayLocked ? XS_DARK : Ui.TEXT);
             };
             bPin.setOnClickListener(v -> {
                 togglePanelPinned(id);
-                top.say.accept(owner.wayvrPinned ? "Pinned: stays visible in-game" : "Unpinned: visible in Layout Mode only");
+                top.say.accept(owner.overlayPinned ? "Pinned: stays visible in-game" : "Unpinned: visible in Layout Mode only");
             });
             bLock.setOnClickListener(v -> {
                 togglePanelLocked(id);
-                top.say.accept(owner.wayvrLocked ? "Locked: click-through outside Layout Mode" : "Unlocked: interactive in-game");
+                top.say.accept(owner.overlayLocked ? "Locked: click-through outside Layout Mode" : "Unlocked: interactive in-game");
             });
             owner.xsPaint.run();
         }
@@ -2314,6 +2314,6 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         release(p);
         nativeDestroyPanel(id);
         syncOpenWindowCount();
-        refreshWayvrUi();
+        refreshOverlayUi();
     }
 }

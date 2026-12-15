@@ -1286,7 +1286,7 @@ static void javaConnection(bool c, const std::string &name) {
 
 static jmethodID g_jInputLock = nullptr;
 static jmethodID g_jMacs = nullptr, g_jWatch = nullptr, g_jAuth = nullptr, g_jGameState = nullptr, g_jGameMenu = nullptr, g_jPortalDone = nullptr;
-static jmethodID g_jWayvrToggle = nullptr, g_jWayvrSwapHand = nullptr;
+static jmethodID g_jOverlayToggle = nullptr, g_jOverlaySwapHand = nullptr;
 static void javaMacs(const std::string &json) {
     JNIEnv *e = jenv();
     if (!e || !g_act || !g_jMacs) return;
@@ -1689,17 +1689,17 @@ static void javaPointer(int id, int action, float u, float v, float scroll) {
     if (e->ExceptionCheck()) e->ExceptionClear();
 }
 
-static void javaWayvrToggle() {
+static void javaOverlayToggle() {
     JNIEnv *e = jenv();
-    if (!e || !g_act || !g_jWayvrToggle) return;
-    e->CallVoidMethod(g_act, g_jWayvrToggle);
+    if (!e || !g_act || !g_jOverlayToggle) return;
+    e->CallVoidMethod(g_act, g_jOverlayToggle);
     if (e->ExceptionCheck()) e->ExceptionClear();
 }
 
-static void javaWayvrSwapHand(int hand) {
+static void javaOverlaySwapHand(int hand) {
     JNIEnv *e = jenv();
-    if (!e || !g_act || !g_jWayvrSwapHand) return;
-    e->CallVoidMethod(g_act, g_jWayvrSwapHand, (jint)hand);
+    if (!e || !g_act || !g_jOverlaySwapHand) return;
+    e->CallVoidMethod(g_act, g_jOverlaySwapHand, (jint)hand);
     if (e->ExceptionCheck()) e->ExceptionClear();
 }
 
@@ -1742,7 +1742,7 @@ struct UiPanel {
     bool hud = false;                // indicador de rendimiento: va pegado a la vista
     bool inGame = false;             // se ve durante un juego VR (el menú del juego y las ventanas abiertas desde él)
     float alpha = 1.f;               // Per-panel alpha (clip-angle gaze auto-fade on wristwatch)
-    float opacity = -1.f;            // Per-window opacity (-1 = inherit global g_wayvrOpacity, else 0.25..1.0)
+    float opacity = -1.f;            // Per-window opacity (-1 = inherit global g_overlayOpacity, else 0.25..1.0)
     bool hidden = false;             // Fast Layout Preset hide (keeps swapchain & pose intact)
     bool pinned = true;              // XSOverlay Pin: stays visible outside Layout Mode
     bool locked = false;             // XSOverlay Lock: ignores laser clicks/grabs outside Layout Mode
@@ -1781,22 +1781,22 @@ static const int KEYBOARD_ID = 0x2FFFFFC0;          // el teclado para escribir 
 static const int LOCK_NOTE_ID = 0x2FFFFFB1;         // el aviso de «controles y manos en pausa» (va donde el teclado)
 static const int PORTAL_HINT_ID = 0x2FFFFFB0;       // el aviso de cómo dibujar un portal
 static const int WRIST_MENU_ID = 0x2FFFFFE0;        // el menú que aparece sobre el reloj
-static const int WAYVR_WATCH_ID = 0x2FFFFFD8;       // XSOverlay in-game wristwatch overlay
-static const int WAYVR_PICKER_ID = 0x2FFFFFD9;      // XSOverlay floating Layout & Window Manager toolbar
-static const int WAYVR_TOAST_ID = 0x2FFFFFDA;       // XSOverlay floating notification toast
-static std::atomic<bool> g_wayvrEnabled{true};
-static std::atomic<bool> g_wayvrWatchEnabled{true};
-static std::atomic<int> g_wayvrWatchHand{0};        // 0 = left wrist, 1 = right wrist
-static std::atomic<int> g_wayvrShortcut{0};         // 0 = menu2x, 1 = y2x, 2 = watchOnly
-static std::atomic<float> g_wayvrOpacity{1.0f};     // 0.5 .. 1.0 global in-game window opacity
-static std::atomic<float> g_wayvrDefaultCurve{0.32f};
-static std::atomic<bool> g_wayvrEditMode{false};
-static std::atomic<bool> g_wayvrRecenterReq{false};
-static std::atomic<bool> g_overlayFocus[2] = {false, false}; // per-hand VRChat input gate while interacting with WayVR overlays
-static float g_wayvrHeadPos[3] = {0, 1.4f, 0};
-static float g_wayvrHeadFwd[3] = {0, 0, -1};
-static float g_wayvrWatchPos[3] = {0, 1.1f, -0.4f};
-static bool g_wayvrWatchPosOk = false;
+static const int OVERLAY_WATCH_ID = 0x2FFFFFD8;       // XSOverlay in-game wristwatch overlay
+static const int OVERLAY_PICKER_ID = 0x2FFFFFD9;      // XSOverlay floating Layout & Window Manager toolbar
+static const int OVERLAY_TOAST_ID = 0x2FFFFFDA;       // XSOverlay floating notification toast
+static std::atomic<bool> g_overlayEnabled{true};
+static std::atomic<bool> g_overlayWatchEnabled{true};
+static std::atomic<int> g_overlayWatchHand{0};        // 0 = left wrist, 1 = right wrist
+static std::atomic<int> g_overlayShortcut{0};         // 0 = menu2x, 1 = y2x, 2 = watchOnly
+static std::atomic<float> g_overlayOpacity{1.0f};     // 0.5 .. 1.0 global in-game window opacity
+static std::atomic<float> g_overlayDefaultCurve{0.32f};
+static std::atomic<bool> g_overlayEditMode{false};
+static std::atomic<bool> g_overlayRecenterReq{false};
+static std::atomic<bool> g_overlayFocus[2] = {false, false}; // per-hand VRChat input gate while interacting with desktop overlays
+static float g_overlayHeadPos[3] = {0, 1.4f, 0};
+static float g_overlayHeadFwd[3] = {0, 0, -1};
+static float g_overlayWatchPos[3] = {0, 1.1f, -0.4f};
+static bool g_overlayWatchPosOk = false;
 static std::atomic<bool> g_wristFollow{true};       // el menú del reloj lo sigue (o quedó suelto, como una ventana)
 static float g_watchNow[3] = {0, 1.2f, -0.4f};      // dónde está el reloj ahora
 static bool g_watchNowOk = false;
@@ -2097,22 +2097,22 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeExitVR(JNIEnv *, jclass) { g_exitVR = true; }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_questvrbridge_client_VrActivity_nativeSetWayvrConfig(JNIEnv *, jclass, jboolean enabled, jint watchHand, jint shortcut, jfloat opacity, jfloat defaultCurve) {
-    g_wayvrEnabled = enabled;
-    g_wayvrWatchHand = watchHand == 1 ? 1 : 0;
-    g_wayvrShortcut = std::max(0, std::min(2, (int)shortcut));
-    g_wayvrOpacity = std::max(0.5f, std::min(1.0f, (float)opacity));
-    g_wayvrDefaultCurve = std::max(0.0f, std::min(1.0f, (float)defaultCurve));
+Java_org_questvrbridge_client_VrActivity_nativeSetOverlayConfig(JNIEnv *, jclass, jboolean enabled, jint watchHand, jint shortcut, jfloat opacity, jfloat defaultCurve) {
+    g_overlayEnabled = enabled;
+    g_overlayWatchHand = watchHand == 1 ? 1 : 0;
+    g_overlayShortcut = std::max(0, std::min(2, (int)shortcut));
+    g_overlayOpacity = std::max(0.5f, std::min(1.0f, (float)opacity));
+    g_overlayDefaultCurve = std::max(0.0f, std::min(1.0f, (float)defaultCurve));
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_questvrbridge_client_VrActivity_nativeSetWayvrWatchEnabled(JNIEnv *, jclass, jboolean on) {
-    g_wayvrWatchEnabled = on;
+Java_org_questvrbridge_client_VrActivity_nativeSetOverlayWatchEnabled(JNIEnv *, jclass, jboolean on) {
+    g_overlayWatchEnabled = on;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_questvrbridge_client_VrActivity_nativeSetWayvrEditMode(JNIEnv *, jclass, jboolean on) {
-    g_wayvrEditMode = on;
+Java_org_questvrbridge_client_VrActivity_nativeSetOverlayEditMode(JNIEnv *, jclass, jboolean on) {
+    g_overlayEditMode = on;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -2155,7 +2155,7 @@ Java_org_questvrbridge_client_VrActivity_nativeSetPanelAnchor(JNIEnv *, jclass, 
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeRecenterWorkspace(JNIEnv *, jclass) {
-    g_wayvrRecenterReq = true;
+    g_overlayRecenterReq = true;
 }
 
 /// Returns [relRight, relUp, relFwd, wm, curveAmt] relative to current horizontal head basis (or null if not placed)
@@ -2163,14 +2163,14 @@ extern "C" JNIEXPORT jfloatArray JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeGetPanelRelPose(JNIEnv *env, jclass, jint id) {
     std::lock_guard<std::mutex> lk(g_uiLock);
     for (UiPanel *p : g_ui) if (p->id == id && !p->dead && p->placed) {
-        float fx = g_wayvrHeadFwd[0], fz = g_wayvrHeadFwd[2];
+        float fx = g_overlayHeadFwd[0], fz = g_overlayHeadFwd[2];
         float fl = sqrtf(fx * fx + fz * fz);
         if (fl < 1e-3f) { fx = 0; fz = -1; fl = 1; }
         fx /= fl; fz /= fl;
         float rx = -fz, rz = fx;
-        float dx = p->pose.position.x - g_wayvrHeadPos[0];
-        float dy = p->pose.position.y - g_wayvrHeadPos[1];
-        float dz = p->pose.position.z - g_wayvrHeadPos[2];
+        float dx = p->pose.position.x - g_overlayHeadPos[0];
+        float dy = p->pose.position.y - g_overlayHeadPos[1];
+        float dz = p->pose.position.z - g_overlayHeadPos[2];
         float out[5] = { dx * rx + dz * rz, dy, dx * fx + dz * fz, p->wm, p->curveAmt };
         jfloatArray arr = env->NewFloatArray(5);
         if (arr) env->SetFloatArrayRegion(arr, 0, 5, out);
@@ -2187,16 +2187,16 @@ Java_org_questvrbridge_client_VrActivity_nativeSetPanelRelPose(JNIEnv *env, jcla
     env->GetFloatArrayRegion(arr, 0, 5, v);
     std::lock_guard<std::mutex> lk(g_uiLock);
     for (UiPanel *p : g_ui) if (p->id == id && !p->dead) {
-        float fx = g_wayvrHeadFwd[0], fz = g_wayvrHeadFwd[2];
+        float fx = g_overlayHeadFwd[0], fz = g_overlayHeadFwd[2];
         float fl = sqrtf(fx * fx + fz * fz);
         if (fl < 1e-3f) { fx = 0; fz = -1; fl = 1; }
         fx /= fl; fz /= fl;
         float rx = -fz, rz = fx;
         float fwdDist = std::max(0.45f, std::min(5.0f, v[2]));
         float pos[3] = {
-            g_wayvrHeadPos[0] + rx * v[0] + fx * fwdDist,
-            g_wayvrHeadPos[1] + std::max(-1.2f, std::min(1.2f, v[1])),
-            g_wayvrHeadPos[2] + rz * v[0] + fz * fwdDist
+            g_overlayHeadPos[0] + rx * v[0] + fx * fwdDist,
+            g_overlayHeadPos[1] + std::max(-1.2f, std::min(1.2f, v[1])),
+            g_overlayHeadPos[2] + rz * v[0] + fz * fwdDist
         };
         float nw = std::max(0.35f, std::min(4.5f, v[3]));
         if (p->wm > 0.01f) p->hm = p->hm * (nw / p->wm);
@@ -2204,7 +2204,7 @@ Java_org_questvrbridge_client_VrActivity_nativeSetPanelRelPose(JNIEnv *env, jcla
         p->curveAmt = std::max(0.f, std::min(1.f, v[4]));
         p->pose.position = {pos[0], pos[1], pos[2]};
         // Orient panel to face user horizontally + slight tilt
-        float tgt[3] = {g_wayvrHeadPos[0], g_wayvrHeadPos[1], g_wayvrHeadPos[2]};
+        float tgt[3] = {g_overlayHeadPos[0], g_overlayHeadPos[1], g_overlayHeadPos[2]};
         // Compute facingTilt inline (facingTilt is defined later in file; store via quaternion helper after decl, or mark placed=true after setting yaw)
         float tx = tgt[0] - pos[0], ty = tgt[1] - pos[1], tz = tgt[2] - pos[2];
         float hl = sqrtf(tx * tx + tz * tz);
@@ -2726,7 +2726,7 @@ struct App {
         bool trig = false; bool squeeze = false; bool btnA = false; bool btnB = false;
         int downBtn = 0;        // 0 = left, 1 = right, 2 = middle
         bool grabByGrip = false; // true = grabbed via Grip (release on Grip up), false = grabbed via bottom bar (release on Trigger up)
-        bool grabSet = false;    // true = WayVR working-set group move
+        bool grabSet = false;    // true = Desktop Overlay working-set group move
         float grabStartPos[3] = {0, 0, 0};
         float grabT = 1, off[3] = {0, 0, 0};
         int tick = 0;
@@ -5130,7 +5130,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
             add(p->position.x); add(p->position.y); add(p->position.z);
             add(p->orientation.x); add(p->orientation.y); add(p->orientation.z); add(p->orientation.w);
         }
-        // con el menú del juego abierto o apuntando a un panel WayVR, el juego no recibe los botones de esa mano
+        // con el menú del juego abierto o apuntando a un panel de escritorio, el juego no recibe los botones de esa mano
         const bool blk = g_gameMenu.load() || g_gameHidden.load() || g_overlayFocus[h].load();
         const int dragHand = g_spaceDragMode.load() - 1;
         XrVector2f st = blk ? XrVector2f{0, 0} : getVec2(app, app.aStick, h);
@@ -6968,8 +6968,8 @@ static void renderOverlay(App &app, int e, const XrView &view, const Ray *rays, 
     }
     for (int i = 0; i < nr; i++) {
         const Ray &r = rays[i];
-        const bool inGameWayvr = g_inGameNow && g_wayvrEnabled.load();
-        if (!inGameWayvr && r.hand >= 0 && r.hand != app.activeHand) continue;   // el láser solo sale de una mano en la sala
+        const bool inGameOverlay = g_inGameNow && g_overlayEnabled.load();
+        if (!inGameOverlay && r.hand >= 0 && r.hand != app.activeHand) continue;   // el láser solo sale de una mano en la sala
         if (g_laserNoTouch && !r.hit) continue;                    // sin tocar pantallas: solo se ve sobre el menú
         if (r.hidden) continue;                                     // sobre una pantalla que el láser no toca o sin objetivo en juego
         float toEye[3] = {eye[0] - r.o[0], eye[1] - r.o[1], eye[2] - r.o[2]};
@@ -6992,13 +6992,13 @@ static void renderOverlay(App &app, int e, const XrView &view, const Ray *rays, 
         // XSOverlay-style in-game laser palette: Cyan (Normal/Click), Periwinkle (Right/Mid Click), Amber (Layout Mode/Grab/Resize)
         static const float LASER[8][3] = {{0.90f, 0.66f, 0.29f}, {0.94f, 0.94f, 0.95f}, {0.35f, 0.75f, 1.0f}, {0.35f, 0.95f, 0.55f},
                                           {1.0f, 0.33f, 0.30f}, {0.72f, 0.45f, 1.0f}, {1.0f, 0.45f, 0.75f}, {0.95f, 0.92f, 0.35f}};
-        static const float WAYVR_LASER[3][3] = {
+        static const float OVERLAY_LASER[3][3] = {
             {0.00f, 0.82f, 1.00f},   // 0: XSOverlay Cyan (Normal / Left Click)
             {0.48f, 0.62f, 1.00f},   // 1: Soft Indigo-Blue (Right / Middle Click)
             {1.00f, 0.72f, 0.16f}    // 2: XSOverlay Amber (Layout Mode / Grab / Resize)
         };
         int lc = g_laserColor.load();
-        const float *col = inGameWayvr ? WAYVR_LASER[std::max(0, std::min(2, r.laserMode))] : LASER[lc];
+        const float *col = inGameOverlay ? OVERLAY_LASER[std::max(0, std::min(2, r.laserMode))] : LASER[lc];
         float alpha = (r.hit ? 0.92f : 0.45f) * gain;
         glUniform4f(app.uCol, col[0], col[1], col[2], std::min(1.f, alpha));
         drawQuad(app, v);
@@ -8072,14 +8072,14 @@ static void placePanel(App &app, UiPanel *p) {
         p->placed = true;
         return;
     }
-    if (p->id == WAYVR_WATCH_ID) {
+    if (p->id == OVERLAY_WATCH_ID) {
         p->pose.position = {app.headPos[0] - 0.2f, app.headPos[1] - 0.3f, app.headPos[2] - 0.35f};
         p->pose.orientation = facingTilt(&p->pose.position.x, app.headPos);
         p->alpha = 0.f;
         p->placed = true;
         return;
     }
-    if (p->id == WAYVR_PICKER_ID) {
+    if (p->id == OVERLAY_PICKER_ID) {
         // Spawn comfortably in world space at chest/waist level below Mac windows so it never crowds
         // the user's face or blocks floating windows; freely draggable anywhere with Grip or its bottom bar.
         float f[3] = {app.headFwd[0], 0, app.headFwd[2]};
@@ -8096,7 +8096,7 @@ static void placePanel(App &app, UiPanel *p) {
         p->placed = true;
         return;
     }
-    if (p->id == WAYVR_TOAST_ID) {
+    if (p->id == OVERLAY_TOAST_ID) {
         float f[3] = {app.headFwd[0], 0, app.headFwd[2]};
         float l = sqrtf(f[0] * f[0] + f[2] * f[2]);
         if (l < 1e-3f) { f[0] = 0; f[2] = -1; l = 1; }
@@ -8118,11 +8118,11 @@ static void placePanel(App &app, UiPanel *p) {
             int nOpen = 0;
             for (UiPanel *q : g_ui)
                 if (q != p && !q->dead && q->placed && q->inGame && !q->hidden && !q->parent && !q->hud &&
-                    q->id != GAME_MENU_ID && q->id != WAYVR_WATCH_ID && q->id != WAYVR_PICKER_ID && q->id != KEYBOARD_ID)
+                    q->id != GAME_MENU_ID && q->id != OVERLAY_WATCH_ID && q->id != OVERLAY_PICKER_ID && q->id != KEYBOARD_ID)
                     nOpen++;
             static const float fan[] = {0.f, 28.f, -28.f, 52.f, -52.f};
             ang = fan[nOpen % 5] * (float)M_PI / 180.f;
-            if (p->curveAmt < 0.005f) p->curveAmt = g_wayvrDefaultCurve.load();
+            if (p->curveAmt < 0.005f) p->curveAmt = g_overlayDefaultCurve.load();
         }
         float c = cosf(ang), sn = sinf(ang);
         float dx = f[0] * c - f[2] * sn, dz = f[0] * sn + f[2] * c;
@@ -8355,20 +8355,20 @@ static bool hiddenByLoading(const UiPanel *p) {
 
 static bool panelShown(const UiPanel *p) {
     if (p->hidden) return false;
-    if (p->id == WAYVR_WATCH_ID && p->alpha < 0.02f) return false;
+    if (p->id == OVERLAY_WATCH_ID && p->alpha < 0.02f) return false;
     // XSOverlay Pin rule: in-game desktop/window panels stay visible outside Layout Mode only if pinned
-    if (g_inGameNow && g_wayvrEnabled.load() && !p->parent && !p->hud &&
-        p->id != WAYVR_WATCH_ID && p->id != WAYVR_PICKER_ID && p->id != WAYVR_TOAST_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID) {
-        if (!p->pinned && !g_wayvrEditMode.load()) return false;
+    if (g_inGameNow && g_overlayEnabled.load() && !p->parent && !p->hud &&
+        p->id != OVERLAY_WATCH_ID && p->id != OVERLAY_PICKER_ID && p->id != OVERLAY_TOAST_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID) {
+        if (!p->pinned && !g_overlayEditMode.load()) return false;
     }
     if (!p->parent) return true;
     for (UiPanel *q : g_ui) if (q->id == p->parent) {
         if (q->hidden) return false;
-        if (g_inGameNow && g_wayvrEnabled.load()) {
-            if (!q->pinned && !g_wayvrEditMode.load()) return false;
-            if (q->locked && !g_wayvrEditMode.load()) return false;
+        if (g_inGameNow && g_overlayEnabled.load()) {
+            if (!q->pinned && !g_overlayEditMode.load()) return false;
+            if (q->locked && !g_overlayEditMode.load()) return false;
             // In-game XSOverlay: show window modifier toolbar in Layout Mode or on hover
-            return g_wayvrEditMode.load() || nowMs() < q->hotUntil;
+            return g_overlayEditMode.load() || nowMs() < q->hotUntil;
         }
         return nowMs() < q->hotUntil;
     }
@@ -8387,8 +8387,8 @@ static int hitUi(const UiPanel *p, const float o[3], const float d[3], float &t,
     float ax[3], ay[3], n[3];
     rotate(p->pose.orientation, ex, ax); rotate(p->pose.orientation, ey, ay); rotate(p->pose.orientation, ez, n);
     float c[3] = {p->pose.position.x, p->pose.position.y, p->pose.position.z};
-    // (el menú del reloj, mientras sigue al reloj, y el reloj/selector WayVR no tienen barrita inferior)
-    float barY = (p->id == WRIST_MENU_ID && g_wristFollow) || p->id == WAYVR_WATCH_ID ? -1000.f : -(p->hm / 2 + 0.05f);
+    // (el menú del reloj, mientras sigue al reloj, y el reloj/selector de escritorio no tienen barrita inferior)
+    float barY = (p->id == WRIST_MENU_ID && g_wristFollow) || p->id == OVERLAY_WATCH_ID ? -1000.f : -(p->hm / 2 + 0.05f);
     if (p->curved && p->radius > 0.3f) {
         // Ventana curva: parte de un cilindro vertical; vos estás cerca del centro
         float R = p->radius;
@@ -8526,9 +8526,9 @@ static void palmMenuUpdate(App &app, XrTime time, const XrView &head) {
     g_watchProg = armed ? looked / need : 0;
 }
 
-/// WayVR Wristwatch 6DoF attachment + gaze auto-fade + picker docking + workspace recenter
-static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
-    for (int k = 0; k < 3; k++) { g_wayvrHeadPos[k] = app.headPos[k]; g_wayvrHeadFwd[k] = app.headFwd[k]; }
+/// Desktop Overlay Wristwatch 6DoF attachment + gaze auto-fade + picker docking + workspace recenter
+static void updateOverlayWatch(App &app, XrTime time, const XrView &head) {
+    for (int k = 0; k < 3; k++) { g_overlayHeadPos[k] = app.headPos[k]; g_overlayHeadFwd[k] = app.headFwd[k]; }
     static double lastT = 0;
     static double holdUntil = 0;
     double now = nowMs();
@@ -8537,7 +8537,7 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
 
     std::lock_guard<std::mutex> lk(g_uiLock);
     // Handle workspace recenter request (preserving relative spacing when possible)
-    if (g_wayvrRecenterReq.exchange(false)) {
+    if (g_overlayRecenterReq.exchange(false)) {
         float fx = app.headFwd[0], fz = app.headFwd[2];
         float fl = sqrtf(fx * fx + fz * fz);
         if (fl < 1e-3f) { fx = 0; fz = -1; fl = 1; }
@@ -8546,14 +8546,14 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
         static const float fan[] = {0.f, 28.f, -28.f, 52.f, -52.f};
         for (UiPanel *p : g_ui) {
             if (p->dead || p->hidden || !p->inGame || p->parent || p->hud) continue;
-            if (p->id == WAYVR_PICKER_ID) {
+            if (p->id == OVERLAY_PICKER_ID) {
                 float pos[3] = {app.headPos[0] + fx * 1.15f, app.headPos[1] - 0.40f, app.headPos[2] + fz * 1.15f};
                 p->pose.position = {pos[0], pos[1], pos[2]};
                 p->pose.orientation = facingTilt(pos, app.headPos);
                 p->placed = true;
                 continue;
             }
-            if (p->id == WAYVR_WATCH_ID || p->id == WAYVR_TOAST_ID || p->id == GAME_MENU_ID || p->id == KEYBOARD_ID) continue;
+            if (p->id == OVERLAY_WATCH_ID || p->id == OVERLAY_TOAST_ID || p->id == GAME_MENU_ID || p->id == KEYBOARD_ID) continue;
             if (p->anchorMode == 2 || p->anchorMode == 3) continue; // Hand-anchored overlays stay on their hand
             float ang = fan[nOpen % 5] * (float)M_PI / 180.f;
             float c = cosf(ang), sn = sinf(ang);
@@ -8576,7 +8576,7 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
         float fl = sqrtf(fw[0] * fw[0] + fw[2] * fw[2]);
         float hx = fl > 1e-3f ? fw[0] / fl : 0.f, hz = fl > 1e-3f ? fw[2] / fl : -1.f;
         for (UiPanel *p : g_ui) {
-            if (p->dead || p->id != WAYVR_TOAST_ID || !p->placed) continue;
+            if (p->dead || p->id != OVERLAY_TOAST_ID || !p->placed) continue;
             float tgt[3] = {e[0] + hx * 0.90f, e[1] - 0.24f + fw[1] * 0.35f, e[2] + hz * 0.90f};
             float k = std::min(1.f, dt * 8.f);
             p->pose.position.x += (tgt[0] - p->pose.position.x) * k;
@@ -8640,16 +8640,16 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
     UiPanel *watch = nullptr;
     for (UiPanel *p : g_ui) {
         if (p->dead) continue;
-        if (p->id == WAYVR_WATCH_ID) { watch = p; break; }
+        if (p->id == OVERLAY_WATCH_ID) { watch = p; break; }
     }
-    if (!watch || !g_inGameNow || !g_wayvrEnabled.load() || !g_wayvrWatchEnabled.load()) {
-        g_wayvrWatchPosOk = false;
+    if (!watch || !g_inGameNow || !g_overlayEnabled.load() || !g_overlayWatchEnabled.load()) {
+        g_overlayWatchPosOk = false;
         if (watch) watch->alpha = 0.f;
         return;
     }
-    const bool grabbed = (app.hp[0].grab == WAYVR_WATCH_ID || app.hp[1].grab == WAYVR_WATCH_ID);
-    const int wh = g_wayvrWatchHand.load();
-    // Follow WayVR's FollowHand watch attachment: anchor to OpenXR aim/pose (NOT grip/pose, which
+    const bool grabbed = (app.hp[0].grab == OVERLAY_WATCH_ID || app.hp[1].grab == OVERLAY_WATCH_ID);
+    const int wh = g_overlayWatchHand.load();
+    // Follow Wristwatch 6DoF attachment: anchor to OpenXR aim/pose (NOT grip/pose, which
     // tilts into the Quest controller handle and puts the watch under/in front of the wrist).
     XrPosef wristPose{};
     bool wristOk = false;
@@ -8673,7 +8673,7 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
         return;
     }
 
-    // WayVR watch local offset & orientation in aim/pose space (raised ~20% vertically on wrist):
+    // Watch local offset & orientation in aim/pose space (raised ~20% vertically on wrist):
     // Left hand:  (-0.048, -0.032, +0.125), WATCH_ROT = (-0.7071, 0, +0.7071, 0)
     // Right hand: mirrored across YZ -> (+0.048, -0.032, +0.125), (+0.7071, 0, +0.7071, 0)
     const float localOff[3] = { wh == 0 ? -0.048f : 0.048f, -0.032f, 0.125f };
@@ -8687,7 +8687,7 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
     };
     XrQuaternionf targetRot = qmulq(wristPose.orientation, localRot);
 
-    // WayVR exact angle_fade (wayvr/src/windowing/window.rs):
+    // Gaze angle fade:
     // Watch front normal is +Z of watch orientation; fade smoothly from dot 0.50..0.70 (+0.10 bias).
     float e[3] = {head.pose.position.x, head.pose.position.y, head.pose.position.z};
     float toEye[3] = {e[0] - targetPos[0], e[1] - targetPos[1], e[2] - targetPos[2]};
@@ -8701,9 +8701,9 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
         angleAlpha = (dot - 0.50f) / 0.20f + 0.10f;
         angleAlpha = std::max(0.f, std::min(1.f, angleAlpha));
     }
-    const bool hovered = (app.hp[0].hover == WAYVR_WATCH_ID || app.hp[1].hover == WAYVR_WATCH_ID ||
-                          app.hp[0].down == WAYVR_WATCH_ID || app.hp[1].down == WAYVR_WATCH_ID);
-    const bool keepOpen = hovered || grabbed || g_wayvrEditMode.load();
+    const bool hovered = (app.hp[0].hover == OVERLAY_WATCH_ID || app.hp[1].hover == OVERLAY_WATCH_ID ||
+                          app.hp[0].down == OVERLAY_WATCH_ID || app.hp[1].down == OVERLAY_WATCH_ID);
+    const bool keepOpen = hovered || grabbed || g_overlayEditMode.load();
     if (keepOpen || angleAlpha > 0.25f) holdUntil = now + 220.0;
     const float tgtAlpha = keepOpen ? 1.0f : (angleAlpha > 0.0f ? angleAlpha : (now < holdUntil ? watch->alpha * 0.85f : 0.0f));
     float rate = tgtAlpha > watch->alpha ? 18.f : 10.f;
@@ -8711,24 +8711,24 @@ static void updateWayvrWatch(App &app, XrTime time, const XrView &head) {
     if (watch->alpha < 0.01f && tgtAlpha <= 0.01f) watch->alpha = 0.f;
 
     if (!grabbed) {
-        // Lock 1:1 to wrist (WayVR FollowHand lerp = 1.0) so it sits rigidly like a real wristwatch
+        // Lock 1:1 to wrist (lerp = 1.0) so it sits rigidly like a real wristwatch
         watch->pose.position = {targetPos[0], targetPos[1], targetPos[2]};
         watch->pose.orientation = targetRot;
         watch->placed = true;
     }
-    g_wayvrWatchPos[0] = watch->pose.position.x;
-    g_wayvrWatchPos[1] = watch->pose.position.y;
-    g_wayvrWatchPos[2] = watch->pose.position.z;
-    g_wayvrWatchPosOk = true;
+    g_overlayWatchPos[0] = watch->pose.position.x;
+    g_overlayWatchPos[1] = watch->pose.position.y;
+    g_overlayWatchPos[2] = watch->pose.position.z;
+    g_overlayWatchPosOk = true;
 }
 
-static bool hasInGameWayvrPanel() {
+static bool hasInGameOverlayPanel() {
     if (!g_inGameNow) return false;
     std::lock_guard<std::mutex> lk(g_uiLock);
     for (UiPanel *p : g_ui) {
         if (p->dead || p->hidden || !p->ready || !p->placed || p->hud) continue;
         if (!panelInGame(p)) continue;
-        if (p->id == WAYVR_WATCH_ID && p->alpha < 0.08f) continue;
+        if (p->id == OVERLAY_WATCH_ID && p->alpha < 0.08f) continue;
         return true;
     }
     return false;
@@ -8741,7 +8741,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
     int hitPanel[2] = {-1, -1}, hitKind[2] = {0, 0};
     float hu[2] = {0, 0}, hv[2] = {0, 0};
     float hpos[3] = {head.pose.position.x, head.pose.position.y, head.pose.position.z};
-    const bool inGameWayvr = g_inGameNow && g_wayvrEnabled.load();
+    const bool inGameOverlay = g_inGameNow && g_overlayEnabled.load();
     bool focus[2] = {false, false};
     int swapWatchTo = -1;
 
@@ -8757,7 +8757,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         r.o[0] = a.pose.position.x; r.o[1] = a.pose.position.y; r.o[2] = a.pose.position.z;
         const float fw[3] = {0, 0, -1};
         rotate(a.pose.orientation, fw, r.d);
-        r.len = 2.5f; r.hit = false; r.hidden = false; r.laserMode = g_wayvrEditMode.load() ? 2 : 0;
+        r.len = 2.5f; r.hit = false; r.hidden = false; r.laserMode = g_overlayEditMode.load() ? 2 : 0;
         r.hand = h; r.pose = a.pose;
         App::HandPtr &hp = app.hp[h];
         float trigV = byHand ? g_rh.h[h].pinch : getFloat(app, app.aTrigger, h);
@@ -8780,8 +8780,8 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         hp.btnB = bDown;
         XrVector2f stick = byHand ? XrVector2f{0, 0} : getVec2(app, app.aStick, h);
 
-        // In lobby (non-WayVR): single laser switched by trigger. In-game WayVR: both hands can point immediately!
-        if (!inGameWayvr && h != app.activeHand) {
+        // In lobby (lobby mode): single laser switched by trigger. In-game Desktop Overlay: both hands can point immediately!
+        if (!inGameOverlay && h != app.activeHand) {
             if (pressed) {
                 App::HandPtr &old = app.hp[app.activeHand];
                 if (old.down >= 0) { javaPointer(old.down, old.downBtn == 1 ? 13 : old.downBtn == 2 ? 23 : 3, 0, 0, 0); old.down = -1; old.downBtn = 0; }
@@ -8791,27 +8791,27 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
             continue;
         }
 
-        // Moviendo una ventana (o todo el Working Set en WayVR): sigue al rayo
+        // Moviendo una ventana (o todo el Working Set en Desktop Overlay): sigue al rayo
         if (hp.grab >= 0) {
             UiPanel *g = nullptr;
             for (UiPanel *p : g_ui) if (p->id == hp.grab && !p->dead) g = p;
             bool stopGrab = !g || (hp.grabByGrip ? gripReleased : released);
             if (stopGrab) {
                 // Watch wrist-swap when released after dragging in Edit Mode
-                if (g && g->id == WAYVR_WATCH_ID && g_wayvrEditMode.load()) {
+                if (g && g->id == OVERLAY_WATCH_ID && g_overlayEditMode.load()) {
                     float ddx = g->pose.position.x - hp.grabStartPos[0];
                     float ddy = g->pose.position.y - hp.grabStartPos[1];
                     float ddz = g->pose.position.z - hp.grabStartPos[2];
                     if (ddx * ddx + ddy * ddy + ddz * ddz > 0.14f * 0.14f) {
-                        swapWatchTo = 1 - g_wayvrWatchHand.load();
+                        swapWatchTo = 1 - g_overlayWatchHand.load();
                     }
                 }
                 hp.grab = -1; hp.grabSet = false; hp.grabByGrip = false;
             } else {
-                r.laserMode = 2;   // Purple WayVR grab/resize laser
-                const bool resizeMode = hp.grabByGrip && trigV > 0.6f && g->id != WAYVR_WATCH_ID && g->id != WAYVR_PICKER_ID;
+                r.laserMode = 2;   // Purple overlay grab/resize laser
+                const bool resizeMode = hp.grabByGrip && trigV > 0.6f && g->id != OVERLAY_WATCH_ID && g->id != OVERLAY_PICKER_ID;
                 if (resizeMode) {
-                    // WayVR Grip + Trigger + Stick Y = scale, Stick X = curve
+                    // Overlay Grip + Trigger + Stick Y = scale, Stick X = curve
                     if (fabsf(stick.y) > 0.15f && !(g->tv && fixedScreenEnv())) {
                         float nw = std::min(4.5f, std::max(0.35f, g->wm * (1.f + stick.y * 0.024f)));
                         g->hm *= nw / g->wm; g->wm = nw;
@@ -8830,7 +8830,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
                 if (hp.grabSet) {
                     for (UiPanel *q : g_ui) {
                         if (q == g || q->dead || q->hidden || !q->placed || !q->inGame || q->parent || q->hud) continue;
-                        if (q->id == WAYVR_WATCH_ID || q->id == WAYVR_PICKER_ID || q->id == GAME_MENU_ID || q->id == KEYBOARD_ID) continue;
+                        if (q->id == OVERLAY_WATCH_ID || q->id == OVERLAY_PICKER_ID || q->id == GAME_MENU_ID || q->id == KEYBOARD_ID) continue;
                         q->pose.position.x += delta[0];
                         q->pose.position.y += delta[1];
                         q->pose.position.z += delta[2];
@@ -8840,7 +8840,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
                 }
                 r.len = hp.grabT; r.hit = true;
                 hitPanel[h] = g->id; hitKind[h] = 2;
-                if (inGameWayvr) focus[h] = true;
+                if (inGameOverlay) focus[h] = true;
                 continue;
             }
         }
@@ -8848,15 +8848,15 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         float best = 1e9f, noTouchT = 1e9f;
         for (UiPanel *p : g_ui) {
             if (p->dead || p->closeAt > 0 || !p->ready || !p->placed || !panelShown(p) || p->hud) continue;   // (cerrándose: ya no se toca)
-            if (p->id == WAYVR_TOAST_ID) continue; // XSOverlay toast notifications are always click-through
+            if (p->id == OVERLAY_TOAST_ID) continue; // XSOverlay toast notifications are always click-through
             if (g_inGameNow && !panelInGame(p)) continue;
             // XSOverlay Lock rule: locked windows completely ignore rays outside Layout Mode so VRChat never loses hand input
-            if (g_inGameNow && !g_wayvrEditMode.load() && p->locked && !p->parent) continue;
-            if (p->id == WAYVR_WATCH_ID && (h == g_wayvrWatchHand.load() || p->alpha < 0.15f)) continue;      // can't click watch with watch hand
+            if (g_inGameNow && !g_overlayEditMode.load() && p->locked && !p->parent) continue;
+            if (p->id == OVERLAY_WATCH_ID && (h == g_overlayWatchHand.load() || p->alpha < 0.15f)) continue;      // can't click watch with watch hand
             if (hiddenByLoading(p)) continue;
             // (el menú de VRmin abierto sobre la pantalla principal es un menú: ahí el láser siempre toca)
             const bool menuOnTv = p->tv && !g_deskVisible;
-            if (g_laserNoTouch && p->id != WRIST_MENU_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID && p->id != WAYVR_WATCH_ID && p->id != WAYVR_PICKER_ID && !menuOnTv) continue;   // solo el menú
+            if (g_laserNoTouch && p->id != WRIST_MENU_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID && p->id != OVERLAY_WATCH_ID && p->id != OVERLAY_PICKER_ID && !menuOnTv) continue;   // solo el menú
             float t, u, v;
             int k = hitUi(p, r.o, r.d, t, u, v);
             // (la pantalla fija y una pantalla sin toque igual muestran sus botones al apuntarles: así se puede volver a activar el toque)
@@ -8869,24 +8869,24 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         // Apuntando a una pantalla que el láser no toca (y no a algo delante, como su barra o un menú): el láser no se ve
         r.hidden = noTouchT < best - 0.05f && hp.down < 0;
         if (r.hidden && hp.grab < 0) { hitPanel[h] = -1; hitKind[h] = 0; r.hit = false; }   // (lo de atrás no se toca a través de esa pantalla)
-        // In-game WayVR: only show laser & capture hand inputs when actually aiming at an overlay (or in GameMenu / EditMode)
-        if (inGameWayvr) {
+        // In-game Desktop Overlay: only show laser & capture hand inputs when actually aiming at an overlay (or in GameMenu / EditMode)
+        if (inGameOverlay) {
             if (hitPanel[h] >= 0 || hp.down >= 0 || hp.grab >= 0) {
                 focus[h] = true;
                 app.activeHand = h;
-            } else if (!g_gameMenu.load() && !(g_wayvrEditMode.load() && h == app.activeHand)) {
+            } else if (!g_gameMenu.load() && !(g_overlayEditMode.load() && h == app.activeHand)) {
                 r.hidden = true;
             }
         }
         // Portal: dibujando el círculo (solo en sala, no en juego)
         if (!g_inGameNow && hp.down < 0 && portalInput(h, byHand, r.o, pressed, released, hitPanel[h] >= 0 || noTouchT < 1e8f)) { hp.hover = -1; continue; }
 
-        // WayVR Grip grab on any movable panel (outside Edit Mode moves Working Set; in Edit Mode moves single panel or Watch!)
+        // Overlay Grip grab on any movable panel (outside Edit Mode moves Working Set; in Edit Mode moves single panel or Watch!)
         if (gripPressed && hitKind[h] >= 1 && hp.down < 0) {
             UiPanel *gp = nullptr;
             for (UiPanel *p : g_ui) if (p->id == hitPanel[h]) gp = p;
             bool canGrip = gp && !gp->parent && !gp->hud && !(gp->tv && fixedScreenEnv());
-            if (gp && gp->id == WAYVR_WATCH_ID && !g_wayvrEditMode.load()) canGrip = false;
+            if (gp && gp->id == OVERLAY_WATCH_ID && !g_overlayEditMode.load()) canGrip = false;
             if (canGrip) {
                 uiPulse(h, 0.22f, 12);
                 hp.grab = gp->id; hp.grabT = best; hp.grabByGrip = true;
@@ -8897,7 +8897,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
                 hp.off[1] = gp->pose.position.y - (r.o[1] + r.d[1] * best);
                 hp.off[2] = gp->pose.position.z - (r.o[2] + r.d[2] * best);
                 r.laserMode = 2;
-                if (inGameWayvr) focus[h] = true;
+                if (inGameOverlay) focus[h] = true;
                 continue;
             }
         }
@@ -8963,8 +8963,8 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
     g_overlayFocus[0] = focus[0];
     g_overlayFocus[1] = focus[1];
     if (swapWatchTo >= 0) {
-        g_wayvrWatchHand = swapWatchTo;
-        javaWayvrSwapHand(swapWatchTo);
+        g_overlayWatchHand = swapWatchTo;
+        javaOverlaySwapHand(swapWatchTo);
     }
     // Hover de la mano con el láser (y avisar al panel anterior que el puntero se fue)
     int hov = active >= 0 && app.hp[active].down < 0 && hitKind[active] == 1 ? hitPanel[active] : -1;
@@ -8979,7 +8979,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
     for (UiPanel *p : g_ui) {
         if (p->dead || p->hidden || !p->ready || !p->placed || p->parent || p->hud || (p->tv && fixedScreenEnv())) continue;
         if (p->id == WRIST_MENU_ID && g_wristFollow) continue;
-        if (p->id == WAYVR_WATCH_ID) continue;
+        if (p->id == OVERLAY_WATCH_ID) continue;
         if (g_inGameNow && (!p->inGame || p->id == GAME_MENU_ID)) continue;
         if (hiddenByLoading(p) || p->id == LOADING_ID) continue;   // (la pantalla de carga no se mueve)
         Bar b;
@@ -10219,14 +10219,14 @@ static void renderFrame(App &app) {
             g_spaceDragReset = true;
             g_overlayFocus[0] = false;
             g_overlayFocus[1] = false;
-            g_wayvrEditMode = false;
+            g_overlayEditMode = false;
         }
         if (!showVideo && g_gameMenu) { g_gameMenu = false; javaBool(g_jGameMenu, false); }
         javaBool(g_jGameState, showVideo);
         sendLog(showVideo ? "Juego VR: la sala se apaga (menú del juego: mantener el botón de menú izquierdo)" : "Juego VR cerrado: vuelve la sala");
     }
     // Menú del juego: mantener apretado el botón de menú izquierdo (> 550 ms).
-    // WayVR Show/Hide + Recenter shortcut: doble toque rápido en Menú izquierdo (o Y izquierdo según ajuste)
+    // Desktop Overlay Show/Hide + Recenter shortcut: doble toque rápido en Menú izquierdo (o Y izquierdo según ajuste)
     {
         static double since = 0;
         static bool armed = true;
@@ -10259,10 +10259,10 @@ static void renderFrame(App &app) {
                 }
             }
         } else {
-            if (prevMb && armed && showVideo && g_wayvrEnabled.load() && g_wayvrShortcut.load() == 0 && since > 0 && tn - since < 360) {
+            if (prevMb && armed && showVideo && g_overlayEnabled.load() && g_overlayShortcut.load() == 0 && since > 0 && tn - since < 360) {
                 if (lastMenuTapAt > 0 && tn - lastMenuTapAt < 450) {
                     lastMenuTapAt = 0;
-                    javaWayvrToggle();
+                    javaOverlayToggle();
                 } else {
                     lastMenuTapAt = tn;
                 }
@@ -10272,12 +10272,12 @@ static void renderFrame(App &app) {
         prevMb = mb;
 
         // Optional Double-Tap Left Y shortcut (when shortcut == 1)
-        bool yBtn = showVideo && g_wayvrEnabled.load() && g_wayvrShortcut.load() == 1 && getBool(app, app.aB, 0);
+        bool yBtn = showVideo && g_overlayEnabled.load() && g_overlayShortcut.load() == 1 && getBool(app, app.aB, 0);
         if (yBtn && !prevY) ySince = tn;
         else if (!yBtn && prevY && ySince > 0 && tn - ySince < 340) {
             if (lastYTapAt > 0 && tn - lastYTapAt < 450) {
                 lastYTapAt = 0;
-                javaWayvrToggle();
+                javaOverlayToggle();
             } else {
                 lastYTapAt = tn;
             }
@@ -10586,7 +10586,7 @@ static void renderFrame(App &app) {
     int nq = 0, ncyl = 0, nf = 0;
     app.headPos[0] = views[0].pose.position.x; app.headPos[1] = views[0].pose.position.y; app.headPos[2] = views[0].pose.position.z;
     { const float f0[3] = {0, 0, -1}; rotate(views[0].pose.orientation, f0, app.headFwd); }
-    if (valid) updateWayvrWatch(app, fs.predictedDisplayTime, views[0]);
+    if (valid) updateOverlayWatch(app, fs.predictedDisplayTime, views[0]);
     // Ventanas fijadas a la vista: te siguen con un poco de demora (sin moverse con cada pequeño giro)
     {
         static double lastF = 0;
@@ -10660,11 +10660,11 @@ static void renderFrame(App &app) {
             animS *= 1.f - 0.03f * ap->grabK; animA *= 1.f - 0.12f * ap->grabK;
             // Apply XSOverlay per-panel alpha (watch gaze fade) and per-window (or global) in-game opacity
             animA *= p->alpha;
-            if (p->id == WAYVR_TOAST_ID && p->opacity >= 0.f) {
+            if (p->id == OVERLAY_TOAST_ID && p->opacity >= 0.f) {
                 animA *= p->opacity;
             } else if (g_inGameNow && p->inGame && !p->parent && !p->hud &&
-                p->id != WAYVR_WATCH_ID && p->id != WAYVR_PICKER_ID && p->id != WAYVR_TOAST_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID) {
-                animA *= (p->opacity >= 0.f ? p->opacity : g_wayvrOpacity.load());
+                p->id != OVERLAY_WATCH_ID && p->id != OVERLAY_PICKER_ID && p->id != OVERLAY_TOAST_ID && p->id != GAME_MENU_ID && p->id != KEYBOARD_ID) {
+                animA *= (p->opacity >= 0.f ? p->opacity : g_overlayOpacity.load());
             }
             if (!app.hasColorScale) animA = 1.f;
             // La ventana que movés se acerca hacia tu cabeza (las pantallas grandes, menos; la TV fija, nada)
@@ -10709,7 +10709,7 @@ static void renderFrame(App &app) {
             q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
             q.next = chain;
             q.space = app.space;
-            if (p->parent || fading || p->id == GAME_MENU_ID || p->id == LOADING_ID || p->id == WAYVR_WATCH_ID || p->id == WAYVR_PICKER_ID || p->id == WAYVR_TOAST_ID || p->id == KEYBOARD_ID || (p->tv && g_deskVisible)) q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;   // barra de botones, menú y paneles XSOverlay: bordes redondos
+            if (p->parent || fading || p->id == GAME_MENU_ID || p->id == LOADING_ID || p->id == OVERLAY_WATCH_ID || p->id == OVERLAY_PICKER_ID || p->id == OVERLAY_TOAST_ID || p->id == KEYBOARD_ID || (p->tv && g_deskVisible)) q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;   // barra de botones, menú y paneles XSOverlay: bordes redondos
             q.eyeVisibility = eye;
             q.subImage.swapchain = sc;
             q.subImage.imageRect = {{0, 0}, {p->w, p->h}};
@@ -10787,15 +10787,15 @@ static void renderFrame(App &app) {
     }
     XrCompositionLayerProjection over{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     XrCompositionLayerProjectionView ov[2];
-    const bool wayvrActive = g_inGameNow && valid && (g_gameMenu || (g_wayvrEnabled.load() && hasInGameWayvrPanel()));
-    const bool overlayGame = g_inGameNow && valid && (wayvrActive || (g_gameHands && g_camMode));
-    if (!wayvrActive && g_inGameNow) { g_overlayFocus[0] = false; g_overlayFocus[1] = false; }
+    const bool overlayUiActive = g_inGameNow && valid && (g_gameMenu || (g_overlayEnabled.load() && hasInGameOverlayPanel()));
+    const bool overlayGame = g_inGameNow && valid && (overlayUiActive || (g_gameHands && g_camMode));
+    if (!overlayUiActive && g_inGameNow) { g_overlayFocus[0] = false; g_overlayFocus[1] = false; }
     if (((showUi && nq + ncyl > 0 && valid) || overlayGame) && app.overlay[0].handle && app.overlay[1].handle) {
         Ray rays[2];
         std::vector<Bar> bars;
-        // En un juego, el láser funciona con el menú del juego o cualquier panel WayVR visible (reloj / escritorio / ventanas)
+        // En un juego, el láser funciona con el menú del juego o cualquier panel de escritorio visible (reloj / escritorio / ventanas)
         const bool locked = g_inputLock && !g_inGameNow;   // (en pausa: ni láser, ni clics, ni moverse)
-        int nr = (showUi || wayvrActive) && !locked ? uiInput(app, fs.predictedDisplayTime, views[0], rays, bars) : 0;
+        int nr = (showUi || overlayUiActive) && !locked ? uiInput(app, fs.predictedDisplayTime, views[0], rays, bars) : 0;
         bool tp = showUi && !locked && teleportInput(app, fs.predictedDisplayTime, views[0]);
         for (int e = 0; e < 2; e++) {
             renderOverlay(app, e, views[e], rays, nr, bars, tp);
@@ -10965,8 +10965,8 @@ void android_main(android_app *a) {
     g_jGameMenu = env->GetMethodID(ac, "onGameMenu", "(Z)V");
     g_jInputLock = env->GetMethodID(ac, "onInputLock", "(Z)V");
     g_jAskMic = env->GetMethodID(ac, "askMic", "()V");
-    g_jWayvrToggle = env->GetMethodID(ac, "onWayvrToggle", "()V");
-    g_jWayvrSwapHand = env->GetMethodID(ac, "onWayvrSwapHand", "(I)V");
+    g_jOverlayToggle = env->GetMethodID(ac, "onOverlayToggle", "()V");
+    g_jOverlaySwapHand = env->GetMethodID(ac, "onOverlaySwapHand", "(I)V");
     if (env->ExceptionCheck()) { env->ExceptionClear(); g_jPacket = g_jConn = g_jPointer = nullptr; LOGE("Sin VrActivity: la sala no tendrá menú"); }
 
     initEGL(app);

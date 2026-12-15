@@ -38,8 +38,8 @@ final class GameMenuUi implements Link.Listener {
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
         default void setDeskSharpen(boolean on) { }
-        default void setWayvrDeskAudio(int mode) { }
-        default void setWayvrEnabled(boolean on) { }
+        default void setOverlayDeskAudio(int mode) { }
+        default void setOverlayWatchEnabled(boolean on) { }
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
@@ -140,7 +140,7 @@ final class GameMenuUi implements Link.Listener {
         JSONObject st = Link.I.state();
         String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + st.optJSONObject("rec")) + confirmQuit + showGestures + screensPage + recPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
                 + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0)
-                + prefs().getInt("wayvrDeskAudio", 0) + prefs().getBoolean("wayvrWatchEnabled", true) + prefs().getString("transport", "auto") + prefs().getBoolean("abr", true) + prefs().getBoolean("displayLock", true) + prefs().getBoolean("deskSharpen", true)
+                + prefs().getInt("overlayDeskAudio", 0) + prefs().getBoolean("overlayWatchEnabled", true) + prefs().getString("transport", "auto") + prefs().getBoolean("abr", true) + prefs().getBoolean("displayLock", true) + prefs().getBoolean("deskSharpen", true)
                 + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
                 + selEye + selFps + selMbps + selFov + selFovC + selCodec + selAudio + showDetail + applied + qAll + (st == null ? "" : String.valueOf(st.optJSONObject("cfg")))
                 + host.isWindowOpen(WindowUi.MONITOR_ID) + host.isDesktopOpen() + calMsg;
@@ -274,22 +274,22 @@ final class GameMenuUi implements Link.Listener {
                     micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
         }
         {
-            int curDeskAudio = Math.max(0, Math.min(2, prefs().getInt("wayvrDeskAudio", 0)));
+            int curDeskAudio = Math.max(0, Math.min(2, prefs().getInt("overlayDeskAudio", 0)));
             leftPills(I18n.t("Audio de escritorio Mac en VR"),
                     I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
                     new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
                     curDeskAudio,
                     i -> {
-                        host.setWayvrDeskAudio(i);
+                        host.setOverlayDeskAudio(i);
                         drawnKey = "";
                         render();
                     });
-            boolean watchOn = prefs().getBoolean("wayvrWatchEnabled", true);
+            boolean watchOn = prefs().getBoolean("overlayWatchEnabled", true);
             toggle(I18n.t("Reloj en la muñeca"),
                     I18n.t("Muestra el reloj flotante en tu muñeca durante juegos VR"),
                     watchOn,
                     on -> {
-                        host.setWayvrEnabled(on);
+                        host.setOverlayWatchEnabled(on);
                         drawnKey = "";
                         render();
                     });

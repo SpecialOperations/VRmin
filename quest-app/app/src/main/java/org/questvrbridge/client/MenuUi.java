@@ -70,8 +70,8 @@ final class MenuUi implements Link.Listener {
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
         default void setDeskSharpen(boolean on) { }
-        default void setWayvrDeskAudio(int mode) { }
-        default void setWayvrEnabled(boolean on) { }
+        default void setOverlayDeskAudio(int mode) { }
+        default void setOverlayWatchEnabled(boolean on) { }
         default void setCableOnly(boolean on) { }
         default void applyGestures() { }
         default void setHandMove(boolean on) { }
@@ -1555,16 +1555,16 @@ final class MenuUi implements Link.Listener {
             option(content, I18n.t("Audio de escritorio Mac en VR"),
                     I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
                     new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
-                    Math.max(0, Math.min(2, prefs().getInt("wayvrDeskAudio", 0))),
+                    Math.max(0, Math.min(2, prefs().getInt("overlayDeskAudio", 0))),
                     i -> {
-                        host.setWayvrDeskAudio(i);
+                        host.setOverlayDeskAudio(i);
                         redraw();
                     });
             toggle(content, null, I18n.t("Reloj en la muñeca"),
                     I18n.t("Muestra el reloj flotante en tu muñeca durante juegos VR"),
-                    prefs().getBoolean("wayvrWatchEnabled", true),
+                    prefs().getBoolean("overlayWatchEnabled", true),
                     on -> {
-                        host.setWayvrEnabled(on);
+                        host.setOverlayWatchEnabled(on);
                         redraw();
                     });
             option(content, I18n.t("Arrastre del espacio (Space Drag)"), I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"),

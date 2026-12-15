@@ -29,7 +29,7 @@ import static org.questvrbridge.client.Ui.dp;
  * VR session timer, Quest & Mac battery telemetry, VR FPS/latency, a built-in Mac Media & Volume
  * player bar, and a master action dock led by Layout Mode.
  */
-final class WayvrWatchUi implements Link.Listener {
+final class OverlayWatchUi implements Link.Listener {
     interface Host {
         boolean isEditMode();
         void toggleEditMode();
@@ -77,7 +77,7 @@ final class WayvrWatchUi implements Link.Listener {
         }
     };
 
-    WayvrWatchUi(Context c, Host h) {
+    OverlayWatchUi(Context c, Host h) {
         ctx = c;
         host = h;
         root = new FrameLayout(c);

@@ -25,7 +25,7 @@ import static org.questvrbridge.client.Ui.dp;
  * swap, toast preview, and per-window Pin, Lock, Anchor (World / Head / Left Hand / Right Hand),
  * Opacity, and Capture FPS (15 / 30 / 60) controls.
  */
-final class WayvrPickerUi implements Link.Listener {
+final class OverlayPickerUi implements Link.Listener {
     static final class OpenOverlay {
         final int id;
         final String name;
@@ -93,7 +93,7 @@ final class WayvrPickerUi implements Link.Listener {
     private final LinearLayout actionsRow, layoutsRow, list;
     private String lastSig = "";
 
-    WayvrPickerUi(Context c, Host h) {
+    OverlayPickerUi(Context c, Host h) {
         ctx = c;
         host = h;
         root = new FrameLayout(c);
