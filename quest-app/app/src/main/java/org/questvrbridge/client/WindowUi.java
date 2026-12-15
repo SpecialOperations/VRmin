@@ -169,9 +169,22 @@ final class WindowUi implements Link.Listener {
         Link.I.send("{\"type\":\"wsize\",\"id\":" + id + ",\"w\":" + w + ",\"h\":" + h + "}");
     }
 
+    private int overlayFps;
+    private boolean running;
+
+    void setOverlayFps(int fps) {
+        overlayFps = fps;
+        if (running) sendOverlayFps();
+    }
+
+    private void sendOverlayFps() {
+        Link.I.send("{\"type\":\"winfps\",\"id\":" + id + ",\"fps\":" + overlayFps + "}");
+    }
+
     private void request() {
         if (id == MONITOR_ID) Link.I.send("{\"type\":\"monitor\",\"on\":true}");
         Link.I.openWindow(id, decoder);
+        if (overlayFps > 0) sendOverlayFps();
         sendSize();
         if (depth3d) send3D();
     }
@@ -181,22 +194,33 @@ final class WindowUi implements Link.Listener {
 
     private void send3D() { Link.I.send("{\"type\":\"depth3d\",\"id\":" + id + ",\"on\":" + depth3d + "}"); }
 
-    void start() { Link.I.addListener(this); request(); }
+    // addListener posts the initial connection callback, which requests the stream.
+    void start() {
+        if (running) return;
+        running = true;
+        Link.I.addListener(this);
+    }
 
-    void stop() { Link.I.closeWindow(id); Link.I.removeListener(this); }
+    void stop() {
+        if (!running) return;
+        running = false;
+        Link.I.closeWindow(id);
+        Link.I.removeListener(this);
+    }
 
     /// Al cerrar del todo: el monitor virtual se quita de la Mac (sus ventanas vuelven a la pantalla principal)
     void destroyed() { if (id == MONITOR_ID) Link.I.send("{\"type\":\"monitor\",\"on\":false}"); }
 
     @Override
     public void onConnection(boolean connected, String name) {
+        if (!running) return;
         if (!connected) { hint.setText(I18n.t("Sin conexión con la Mac")); hint.setVisibility(View.VISIBLE); }
         else request();   // (re)pedir el video de esta ventana
     }
 
     @Override
     public void onState(JSONObject o) {
-        if (id == MONITOR_ID) return;
+        if (!running || id == MONITOR_ID) return;
         // Si la ventana (o el monitor) ya no está en la Mac, cerrar también esta
         JSONArray ws = o.optJSONArray(isDisplay(id) ? "displays" : "windows");
         boolean found = false;

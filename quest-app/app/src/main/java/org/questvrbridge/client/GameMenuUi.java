@@ -40,6 +40,14 @@ final class GameMenuUi implements Link.Listener {
         default void setDeskSharpen(boolean on) { }
         default void setOverlayDeskAudio(int mode) { }
         default void setOverlayWatchEnabled(boolean on) { }
+        boolean layoutActive();
+        int openWindowCount();
+        boolean hasPinnedWindow();
+        boolean windowsHidden();
+        void toggleVisibility();
+        void toggleLayout();
+        void setOverlayEnabled(boolean on);
+        void setOverlayShortcut(String value);
         default void applyGestures() { }
         /** «Menú principal»: el juego sigue abierto y se ve la sala (se vuelve desde Juegos). */
         default void toMainMenu() { }
@@ -136,9 +144,14 @@ final class GameMenuUi implements Link.Listener {
         into.addView(r);
     }
 
-    private void render() {
+    void render() {
         JSONObject st = Link.I.state();
-        String key = (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + st.optJSONObject("rec")) + confirmQuit + showGestures + screensPage + recPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
+        boolean overlays = prefs().getBoolean("overlayEnabled", true);
+        String shortcut = prefs().getString("overlayShortcut", OverlayControls.DEFAULT);
+        int drag = OverlayControls.dragMode(prefs().getInt("spaceDrag", 0));
+        int open = host.openWindowCount();
+        String key = shortcut + overlays + host.layoutActive() + host.hasPinnedWindow() + host.windowsHidden() + drag + "|" + open + "|"
+                + (st == null ? "" : String.valueOf(st.optJSONArray("windows")) + st.optJSONArray("displays") + st.optJSONObject("mainDisplay") + st.optBoolean("remoteMic", true) + st.optBoolean("micDriver", false) + st.optJSONObject("rec")) + confirmQuit + showGestures + screensPage + recPage + advPage + (st == null ? "" : String.valueOf(st.optJSONObject("adv"))) + handsPage + advAll + gesturesPage + gestureProfile + showVigia + host.vigia()
                 + prefs().getBoolean("gameHands", false) + prefs().getBoolean("handGestures", false) + prefs().getBoolean("hud", false) + prefs().getInt("frameGen", 0)
                 + prefs().getInt("overlayDeskAudio", 0) + prefs().getBoolean("overlayWatchEnabled", true) + prefs().getString("transport", "auto") + prefs().getBoolean("abr", true) + prefs().getBoolean("displayLock", true) + prefs().getBoolean("deskSharpen", true)
                 + prefs().getInt(handKey("handPitchOffL"), 0) + prefs().getInt(handKey("handRollOffL"), 0) + prefs().getInt(handKey("handPitchOffR"), 0) + prefs().getInt(handKey("handRollOffR"), 0) + handKey("")
@@ -160,7 +173,7 @@ final class GameMenuUi implements Link.Listener {
             TextView title = Ui.label(ctx, "  " + I18n.t(recPage ? "Grabación" : advPage ? "Avanzado" : gesturesPage ? "Gestos de las manos" : handsPage ? "Manos y láser" : "Ventanas y pantallas"), 28, Ui.TEXT, true);
             head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
-            TextView title = Ui.label(ctx, I18n.t("Juego en curso"), 28, Ui.TEXT, true);
+            TextView title = Ui.label(ctx, I18n.t("Ajustes rápidos"), 28, Ui.TEXT, true);
             head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView recBtn = Ui.pill(ctx, recActive ? ("■ " + formatRecTime(recElapsed)) : I18n.t("● Grabar"));
             if (recActive) {
@@ -184,11 +197,6 @@ final class GameMenuUi implements Link.Listener {
             LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             qlp.leftMargin = dp(ctx, 12);
             head.addView(quit, qlp);
-            TextView deskBtn = Ui.pill(ctx, I18n.t(host.isDesktopOpen() ? "Ocultar escritorio" : "Escritorio Mac"));
-            deskBtn.setOnClickListener(v -> { host.toggleDesktop(); drawnKey = ""; render(); });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dlp.leftMargin = dp(ctx, 12);
-            head.addView(deskBtn, dlp);
             TextView main = Ui.pill(ctx, I18n.t("Menú principal"));
             main.setOnClickListener(v -> host.toMainMenu());
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -213,88 +221,59 @@ final class GameMenuUi implements Link.Listener {
         if (gesturesPage) { renderGestures(); return; }
         if (handsPage) { renderHands(); return; }
 
-        // Izquierda: ventanas y pantallas (en su propia página), grabación y ajustes
+        // Izquierda: ventanas, atajos y movimiento
         list = left;
-        int open = 0, total = 0;
-        if (st != null) {
-            JSONObject md = st.optJSONObject("mainDisplay");
-            if (md != null) { total++; if (host.isWindowOpen(md.optInt("id"))) open++; }
-            JSONArray ds = st.optJSONArray("displays"), ws = st.optJSONArray("windows");
-            for (int i = 0; ds != null && i < ds.length(); i++) { total++; if (host.isWindowOpen(ds.optJSONObject(i).optInt("id"))) open++; }
-            for (int i = 0; ws != null && i < ws.length(); i++) { total++; if (host.isWindowOpen(ws.optJSONObject(i).optInt("id"))) open++; }
-        }
-        if (host.isWindowOpen(WindowUi.MONITOR_ID)) open++;
-        left.addView(Ui.section(ctx, I18n.t("Tu Mac")));
-        {
-            String rRes = rec == null ? "1080p" : rec.optString("res", "1080p");
-            int rFps = rec == null ? 60 : rec.optInt("fps", 60);
-            int rMbps = rec == null ? 25 : rec.optInt("mbps", 25);
-            String fpsTxt = rFps == 0 ? I18n.t("Nativo") : (rFps + " fps");
-            String recSub = st == null
-                    ? I18n.t("Sin conexión con la Mac")
-                    : recActive
-                        ? (I18n.t("Grabando · ") + formatRecTime(recElapsed) + " · " + rRes + " " + fpsTxt)
-                        : (rRes + " · " + fpsTxt + " · " + rMbps + " Mbps · " + I18n.t("Se guarda en la Mac"));
-            LinearLayout recRow = Ui.row(ctx, "record", I18n.t("Grabar gameplay"), recSub);
-            if (recActive) {
-                TextView badge = Ui.label(ctx, "● " + formatRecTime(recElapsed) + "  ", 15, Color.rgb(255, 95, 100), true);
-                recRow.addView(badge);
+        left.addView(Ui.section(ctx, I18n.t("Ventanas en VR")));
+        if (!overlays) {
+            toggle(I18n.t("Activar ventanas en VR"), I18n.t("Mostrá el escritorio y el reloj durante el juego."),
+                    false, host::setOverlayEnabled);
+        } else {
+            LinearLayout layout = Ui.row(ctx, "window", I18n.t("Modo de diseño"), OverlayControls.shortcutHint(shortcut));
+            TextView action = Ui.primary(ctx, I18n.t(host.layoutActive() ? "Listo" : "Editar"));
+            layout.setOnClickListener(v -> host.toggleLayout());
+            action.setOnClickListener(v -> host.toggleLayout());
+            if (host.hasPinnedWindow() || host.windowsHidden()) {
+                TextView all = Ui.pill(ctx, I18n.t(host.windowsHidden() ? "Restaurar" : "Ocultar todo"));
+                all.setOnClickListener(v -> host.toggleVisibility());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.rightMargin = dp(ctx, 8);
+                layout.addView(all, lp);
             }
-            recRow.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
-            recRow.setOnClickListener(v -> { recPage = true; drawnKey = ""; render(); slide(1); });
-            left.addView(recRow);
+            layout.addView(action);
+            left.addView(layout);
+            leftPills(I18n.t("Atajo del modo de diseño"), I18n.t("Tocá dos veces para mostrar u ocultar las ventanas sin fijar."),
+                    OverlayControls.shortcutLabels(), OverlayControls.shortcutIndex(shortcut),
+                    i -> host.setOverlayShortcut(OverlayControls.SHORTCUTS[i]));
+            toggle(I18n.t("Reloj en la muñeca"), I18n.t("Mantené Menú para volver a los ajustes rápidos."),
+                    prefs().getBoolean("overlayWatchEnabled", true), host::setOverlayWatchEnabled);
+            if (st != null && st.optJSONObject("mainDisplay") != null) {
+                LinearLayout desktop = Ui.row(ctx, "display", I18n.t("Escritorio Mac"), st.optJSONObject("mainDisplay").optString("name"));
+                TextView deskBtn = Ui.pill(ctx, I18n.t(host.isDesktopOpen() ? "Cerrar" : "Abrir"));
+                desktop.setOnClickListener(v -> host.toggleDesktop());
+                deskBtn.setOnClickListener(v -> host.toggleDesktop());
+                desktop.addView(deskBtn);
+                left.addView(desktop, rowSpacing());
+            }
+            LinearLayout nav = Ui.row(ctx, "window", I18n.t("Ventanas y pantallas"),
+                    st == null ? I18n.t("Sin conexión con la Mac") : open > 0 ? I18n.t("Abiertas: ") + open : I18n.t("Abrí tu pantalla o una ventana encima del juego"));
+            nav.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
+            nav.setOnClickListener(v -> { screensPage = true; drawnKey = ""; render(); slide(1); });
+            left.addView(nav, rowSpacing());
         }
-        LinearLayout nav = Ui.row(ctx, "window", I18n.t("Ventanas y pantallas"),
-                st == null ? I18n.t("Sin conexión con la Mac") : open > 0 ? I18n.t("Abiertas: ") + open : I18n.t("Abrí tu pantalla o una ventana encima del juego"));
-        nav.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
-        nav.setOnClickListener(v -> { screensPage = true; drawnKey = ""; render(); slide(1); });
-        left.addView(nav);
-        TextView hint = Ui.label(ctx, I18n.t("Quedan flotando mientras jugás. Para moverlas, arrastralas de la barrita con este menú abierto."), 13, Ui.TEXT2, false);
-        hint.setPadding(dp(ctx, 4), dp(ctx, 6), 0, 0);
-        left.addView(hint);
 
-        left.addView(Ui.section(ctx, I18n.t("Ajustes")));
+        left.addView(Ui.section(ctx, I18n.t("Movimiento y controles")));
+        leftPills(I18n.t("Arrastre del espacio (Space Drag)"), OverlayControls.dragHint(drag),
+                OverlayControls.dragLabels(), OverlayControls.dragIndex(drag), i -> host.setSpaceDrag(OverlayControls.DRAG_MODES[i]));
+        if (drag != 0) {
+            TextView rst = Ui.pill(ctx, I18n.t("Restablecer posición"));
+            rst.setOnClickListener(v -> host.resetSpaceDrag());
+            left.addView(rst, rowSpacing());
+        }
         LinearLayout hn = Ui.row(ctx, "hand", I18n.t("Manos y láser"),
                 prefs().getBoolean("handGestures", false) ? I18n.t("Jugar con las manos · ángulo de las manos del juego") : I18n.t("Jugar con las manos: apagado"));
         hn.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
         hn.setOnClickListener(v -> { handsPage = true; drawnKey = ""; render(); slide(1); });
-        left.addView(hn);
-        toggle(I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"),
-                prefs().getBoolean("hud", false), on -> {
-                    prefs().edit().putBoolean("hud", on).apply();
-                    host.setHud(on);
-                    Link.I.send("{\"type\":\"pref\",\"hud\":" + on + "}");
-                });
-        if (st != null) {
-            boolean micDriver = st.optBoolean("micDriver", false);
-            boolean micOn = st.optBoolean("remoteMic", true);
-            toggle(I18n.t("Micrófono del visor (VRmin Mic)"),
-                    micDriver ? I18n.t("Usa el micrófono del Quest en VR")
-                              : I18n.t("Instalá VRmin Mic en Obelisk FX › VR"),
-                    micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
-        }
-        {
-            int curDeskAudio = Math.max(0, Math.min(2, prefs().getInt("overlayDeskAudio", 0)));
-            leftPills(I18n.t("Audio de escritorio Mac en VR"),
-                    I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
-                    new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
-                    curDeskAudio,
-                    i -> {
-                        host.setOverlayDeskAudio(i);
-                        drawnKey = "";
-                        render();
-                    });
-            boolean watchOn = prefs().getBoolean("overlayWatchEnabled", true);
-            toggle(I18n.t("Reloj en la muñeca"),
-                    I18n.t("Muestra el reloj flotante en tu muñeca durante juegos VR"),
-                    watchOn,
-                    on -> {
-                        host.setOverlayWatchEnabled(on);
-                        drawnKey = "";
-                        render();
-                    });
-        }
-
+        left.addView(hn, rowSpacing());
         // Piso y altura de juego (sincronizado con Obelisk FX): Real = piso del visor; metros = elevar sentado
         left.addView(Ui.section(ctx, I18n.t("Piso y altura de juego")));
         {
@@ -318,26 +297,51 @@ final class GameMenuUi implements Link.Listener {
             left.addView(hh);
         }
 
-        // Playspace Drag (estilo OVR Advanced Settings): mantener apretado el stick elegido para arrastrar el espacio
-        left.addView(Ui.section(ctx, I18n.t("Arrastre del espacio (Space Drag)")));
+        right.addView(Ui.section(ctx, I18n.t("Grabación y audio")));
         {
-            android.content.SharedPreferences pr = prefs();
-            int sd = Math.max(0, Math.min(2, pr.getInt("spaceDrag", 0)));
-            pills(new String[]{I18n.t("Apagado"), I18n.t("Stick izquierdo"), I18n.t("Stick derecho")}, sd, i -> {
-                pr.edit().putInt("spaceDrag", i).apply();
-                host.setSpaceDrag(i);
-                Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
-            });
-            if (sd != 0) {
-                TextView rst = Ui.pill(ctx, I18n.t("Restablecer posición"));
-                rst.setOnClickListener(v -> host.resetSpaceDrag());
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(ctx, 6);
-                left.addView(rst, lp);
+            String rRes = rec == null ? "1080p" : rec.optString("res", "1080p");
+            int rFps = rec == null ? 60 : rec.optInt("fps", 60);
+            int rMbps = rec == null ? 25 : rec.optInt("mbps", 25);
+            String fpsTxt = rFps == 0 ? I18n.t("Nativo") : (rFps + " fps");
+            String recSub = st == null
+                    ? I18n.t("Sin conexión con la Mac")
+                    : recActive
+                        ? (I18n.t("Grabando · ") + formatRecTime(recElapsed) + " · " + rRes + " " + fpsTxt)
+                        : (rRes + " · " + fpsTxt + " · " + rMbps + " Mbps · " + I18n.t("Se guarda en la Mac"));
+            LinearLayout recRow = Ui.row(ctx, "record", I18n.t("Ajustes de grabación"), recSub);
+            if (recActive) {
+                TextView badge = Ui.label(ctx, "● " + formatRecTime(recElapsed) + "  ", 15, Color.rgb(255, 95, 100), true);
+                recRow.addView(badge);
             }
-            TextView sh = Ui.label(ctx, I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"), 13, Ui.TEXT2, false);
-            sh.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
-            left.addView(sh);
+            recRow.addView(Ui.label(ctx, "›", 26, Ui.TEXT2, false));
+            recRow.setOnClickListener(v -> { recPage = true; drawnKey = ""; render(); slide(1); });
+            right.addView(recRow);
+        }
+        rightToggle(I18n.t("Indicador de rendimiento"), I18n.t("Cuadros por segundo, Mbps y demora"),
+                prefs().getBoolean("hud", false), on -> {
+                    prefs().edit().putBoolean("hud", on).apply();
+                    host.setHud(on);
+                    Link.I.send("{\"type\":\"pref\",\"hud\":" + on + "}");
+                });
+        if (st != null) {
+            boolean micDriver = st.optBoolean("micDriver", false);
+            boolean micOn = st.optBoolean("remoteMic", true);
+            rightToggle(I18n.t("Micrófono del visor (VRmin Mic)"),
+                    micDriver ? I18n.t("Usa el micrófono del Quest en VR")
+                              : I18n.t("Instalá VRmin Mic en Obelisk FX › VR"),
+                    micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
+        }
+        {
+            int curDeskAudio = Math.max(0, Math.min(2, prefs().getInt("overlayDeskAudio", 0)));
+            pills(I18n.t("Audio de escritorio Mac en VR"),
+                    I18n.t("Mezcla apps de tu Mac (Discord, YouTube, Spotify) en el visor junto al juego"),
+                    new String[]{I18n.t("Solo Mac"), I18n.t("Mezclar en Quest"), I18n.t("Quest y Mac")},
+                    curDeskAudio,
+                    i -> {
+                        host.setOverlayDeskAudio(i);
+                        drawnKey = "";
+                        render();
+                    });
         }
 
         // Derecha: imagen del juego
@@ -677,6 +681,7 @@ final class GameMenuUi implements Link.Listener {
     /// Animación al cambiar de página: las columnas entran deslizándose
     private void slide(int dir) {
         for (View v : new View[]{left, right}) {
+            ((ScrollView) v.getParent()).scrollTo(0, 0);
             v.animate().cancel();
             v.setAlpha(0f); v.setTranslationX(dir * dp(ctx, 30));
             v.animate().alpha(1f).translationX(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
@@ -755,13 +760,14 @@ final class GameMenuUi implements Link.Listener {
         right.addView(box, blp);
     }
 
-    /// Igual que pills(), pero en la columna izquierda
+    private LinearLayout.LayoutParams rowSpacing() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(ctx, 8);
+        return lp;
+    }
+
     private void leftPills(String title, String hint, String[] names, int cur, java.util.function.IntConsumer pick) {
-        int before = right.getChildCount();
-        pills(title, hint, names, cur, pick);
-        View v = right.getChildAt(before);
-        right.removeViewAt(before);
-        left.addView(v);
+        pillsInto(left, title, hint, names, cur, pick);
     }
 
     private static int indexOf(int[] a, int v) {
@@ -881,6 +887,10 @@ final class GameMenuUi implements Link.Listener {
 
     /// Fila de opciones (pastillas): título, ayuda y una opción elegida
     private void pills(String title, String hint, String[] names, int cur, java.util.function.IntConsumer pick) {
+        pillsInto(right, title, hint, names, cur, pick);
+    }
+
+    private void pillsInto(LinearLayout into, String title, String hint, String[] names, int cur, java.util.function.IntConsumer pick) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(ctx, 18), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12));
@@ -897,6 +907,7 @@ final class GameMenuUi implements Link.Listener {
                 final int m = i;
                 TextView b = i == cur ? Ui.primary(ctx, names[i]) : Ui.pill(ctx, names[i]);
                 b.setTextSize(14);
+                b.setPadding(dp(ctx, 5), dp(ctx, 11), dp(ctx, 5), dp(ctx, 11));
                 b.setGravity(Gravity.CENTER);
                 b.setOnClickListener(v -> { pick.accept(m); drawnKey = ""; render(); });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -905,9 +916,7 @@ final class GameMenuUi implements Link.Listener {
             }
             box.addView(row);
         }
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(ctx, 8);
-        right.addView(box, blp);
+        into.addView(box, rowSpacing());
     }
 
     /// Fila de opciones cortas (la elegida resaltada); al tocar se aplica y se vuelve a dibujar
@@ -929,6 +938,14 @@ final class GameMenuUi implements Link.Listener {
     }
 
     private void toggle(String title, String hint, boolean on, java.util.function.Consumer<Boolean> set) {
+        toggleInto(list, title, hint, on, set);
+    }
+
+    private void rightToggle(String title, String hint, boolean on, java.util.function.Consumer<Boolean> set) {
+        toggleInto(right, title, hint, on, set);
+    }
+
+    private void toggleInto(LinearLayout into, String title, String hint, boolean on, java.util.function.Consumer<Boolean> set) {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -955,8 +972,6 @@ final class GameMenuUi implements Link.Listener {
         sw.addView(thumb, tlp);
         r.addView(sw, new LinearLayout.LayoutParams(dp(ctx, 56), dp(ctx, 32)));
         r.setOnClickListener(v -> { set.accept(!on); drawnKey = ""; render(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(ctx, 8);
-        list.addView(r, lp);
+        into.addView(r, rowSpacing());
     }
 }

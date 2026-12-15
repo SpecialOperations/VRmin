@@ -33,6 +33,10 @@ final class OverlayWatchUi implements Link.Listener {
     interface Host {
         boolean isEditMode();
         void toggleEditMode();
+        String shortcut();
+        boolean hidden();
+        boolean hasPinnedWindow();
+        void toggleVisibility();
         boolean isPickerOpen();
         void togglePicker();
         boolean isKeyboardOpen();
@@ -69,6 +73,7 @@ final class OverlayWatchUi implements Link.Listener {
     private final SimpleDateFormat fmtTime12 = new SimpleDateFormat("h:mm a", Locale.getDefault());
     private final SimpleDateFormat fmtDate = new SimpleDateFormat("EEE, MMM d", Locale.getDefault());
     private boolean running = false;
+    private String lastDock = "";
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (!running) return;
@@ -141,7 +146,7 @@ final class OverlayWatchUi implements Link.Listener {
         mediaBar.addView(mediaBtn("−", 0.78f, () -> nudgeVol(-0.08f)));
         volTv = Ui.label(c, "50%", 13, Color.WHITE, true);
         volTv.setGravity(Gravity.CENTER);
-        volTv.setSingleLine(true);
+        volTv.setMaxLines(1);
         mediaBar.addView(volTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
         mediaBar.addView(mediaBtn("+", 0.78f, () -> nudgeVol(0.08f)));
 
@@ -215,7 +220,7 @@ final class OverlayWatchUi implements Link.Listener {
     private TextView mediaBtn(String label, float weight, Runnable act) {
         TextView b = Ui.label(ctx, label, 15, Color.WHITE, true);
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
+        b.setMaxLines(1);
         b.setBackground(Ui.hoverable(ctx, COL_TILE, 8, false));
         b.setClickable(true);
         b.setOnClickListener(v -> act.run());
@@ -228,7 +233,7 @@ final class OverlayWatchUi implements Link.Listener {
     private TextView dockTile(String label, float weight, int bgCol, int textCol, Runnable onClick) {
         TextView b = Ui.label(ctx, label, label.length() > 7 ? 12 : 14, textCol, true);
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
+        b.setMaxLines(1);
         b.setBackground(Ui.hoverable(ctx, bgCol, 10, false));
         b.setClickable(true);
         b.setOnClickListener(v -> { onClick.run(); render(); });
@@ -306,6 +311,21 @@ final class OverlayWatchUi implements Link.Listener {
 
     void render() {
         boolean layoutOn = host.isEditMode();
+        JSONObject st = Link.I.state();
+        JSONObject rec = st != null ? st.optJSONObject("rec") : null;
+        boolean recOn = rec != null && rec.optBoolean("active", false);
+        int elapsed = rec != null ? rec.optInt("elapsed", 0) : 0;
+        String recLbl = recOn ? String.format(Locale.US, "■ %d:%02d", elapsed / 60, elapsed % 60) : "● Rec";
+        boolean micOn = st != null && st.optBoolean("remoteMic", false);
+        boolean kbOn = host.isKeyboardOpen();
+        boolean pickOn = host.isPickerOpen();
+        String shortcut = host.shortcut();
+        boolean hidden = host.hidden();
+        boolean pinned = host.hasPinnedWindow();
+        String dock = shortcut + layoutOn + hidden + pinned + kbOn + pickOn + micOn + recLbl;
+        if (dock.equals(lastDock)) return;
+        lastDock = dock;
+
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(layoutOn ? COL_BG_LAYOUT : COL_BG);
         bg.setCornerRadius(dp(ctx, 14));
@@ -317,23 +337,22 @@ final class OverlayWatchUi implements Link.Listener {
         // Hero XSOverlay button: Layout Mode
         int lmBg = layoutOn ? COL_AMBER : COL_CYAN_DIM;
         int lmTc = layoutOn ? COL_DARK_TXT : COL_CYAN;
-        dockRow.addView(dockTile(layoutOn ? "⊞ Editing" : "⊞ Layout", 1.45f, lmBg, lmTc, host::toggleEditMode));
+        TextView layout = dockTile(I18n.t(layoutOn ? "Listo" : "Modo de diseño") + "\n" +
+                OverlayControls.shortcutHint(shortcut), 1.95f, lmBg, lmTc, host::toggleEditMode);
+        layout.setMaxLines(3);
+        dockRow.addView(layout);
+        if (hidden || pinned) {
+            dockRow.addView(dockTile(I18n.t(hidden ? "Restaurar" : "Ocultar todo"), 1.17f,
+                    hidden ? COL_CYAN : COL_TILE, hidden ? COL_DARK_TXT : Color.WHITE, host::toggleVisibility));
+        }
 
-        boolean kbOn = host.isKeyboardOpen();
         dockRow.addView(dockTile("⌨", 0.85f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK_TXT : Color.WHITE, host::toggleKeyboard));
 
-        boolean pickOn = host.isPickerOpen();
         dockRow.addView(dockTile("+ Win", 1.05f, pickOn ? COL_CYAN : COL_TILE, pickOn ? COL_DARK_TXT : Color.WHITE, host::togglePicker));
 
-        JSONObject st = Link.I.state();
-        JSONObject rec = st != null ? st.optJSONObject("rec") : null;
-        boolean recOn = rec != null && rec.optBoolean("active", false);
-        int elapsed = rec != null ? rec.optInt("elapsed", 0) : 0;
-        String recLbl = recOn ? String.format(Locale.US, "■ %d:%02d", elapsed / 60, elapsed % 60) : "● Rec";
         dockRow.addView(dockTile(recLbl, 1.15f, recOn ? COL_RED : COL_TILE, Color.WHITE, host::toggleRecord));
 
-        boolean micOn = st != null && st.optBoolean("remoteMic", false);
-        dockRow.addView(dockTile(micOn ? "🎙" : "🎙", 0.80f, micOn ? COL_GREEN : COL_TILE, micOn ? COL_DARK_TXT : COL_MUTED, host::toggleMic));
+        dockRow.addView(dockTile("🎙", 0.80f, micOn ? COL_GREEN : COL_TILE, micOn ? COL_DARK_TXT : COL_MUTED, host::toggleMic));
 
         dockRow.addView(dockTile("⚙", 0.80f, COL_TILE, Color.WHITE, host::toggleGameMenu));
     }

@@ -18,7 +18,7 @@ Free and open source · Apple Silicon Mac + Meta Quest + Steam · Windows and Li
 > **Obelisk FX Companion Fork:** This fork ([SpecialOperations/VRmin](https://github.com/SpecialOperations/VRmin)) is based on **VRmin by thevermin** ([github.com/thevermin/vrmin](https://github.com/thevermin/vrmin), GNU GPL v3.0) and pairs directly with **[Obelisk FX](https://github.com/SpecialOperations/Obelisk)** on Apple Silicon Macs (including Easy Anti-Cheat PCVR titles like VRChat via Voile's Linux Engine).
 >
 > **Additions in this fork (`*-obelisk` releases):**
-> - **OVR Advanced Settings–Style Playspace Drag:** Hold your chosen thumbstick click (`Left Stick` or `Right Stick`) and move your hand to drag your playspace; quick double-click (with haptic feedback) or hold Meta recenter to reset. Syncs live with Obelisk FX.
+> - **[Desktop overlays and playspace drag](#desktop-overlays-and-playspace-drag)** support double-tap Y, persistent layouts, wrist controls and stick-free drag with Grip + X or Grip + A.
 > - **Real Headset Floor & Native VRChat Standing / Seated Play:** Defaults to your real Quest Guardian floor height (`Floor & play height = Real`) so VRChat's Standing and Seated Play modes switch cleanly out of the box, with optional seated height boosts (`1.60–1.90 m`) for games without Seated Play.
 > - **Quest Pro / Quest Headset Microphone Fix:** Switches AAudio capture to `UNPROCESSED` (bypassing Quest Pro's muted `VOICE_COMMUNICATION` stub) with stuck-zero auto-recovery and automatic `VRmin Mic` routing in VR games via Obelisk FX.
 > - **In-VR Floating Mac Desktop & Locked 90 FPS Fix:** Caps VR hardware decoder `operating-rate` to prevent Qualcomm Venus `HW_OVERLOAD`, unlocking simultaneous VR game + floating Mac Desktop decoding with dramatically lower CPU/GPU frame time and locked 90 FPS.
@@ -32,6 +32,23 @@ Free and open source · Apple Silicon Mac + Meta Quest + Steam · Windows and Li
 > version on my own Mac and Quest. [More about that below.](#a-note-on-vibe-coding)
 
 ---
+
+## Desktop overlays and playspace drag
+
+With a game running, tap the **gear on your wristwatch** or hold **Left Menu** to open Quick Settings. The menu still works with the watch and controller shortcut turned off. Update both Obelisk FX and VRmin for all bindings.
+
+| Action | Quest Touch controls |
+| --- | --- |
+| Show or hide Layout Mode | Double-tap **Y** by default, use the watch or choose **Edit** in Quick Settings. Saved shortcuts stay selected. You can switch to double-tap **X**, **Menu**, or **No button**. |
+| Add windows | Choose **+ Screen** or an app in the layout toolbar. Switch among Layout 1–3 to recall different sets of windows. |
+| Keep a window in view | **Pin** it. **Done** hides the toolbar and unpinned windows. **Lock** lets the laser pass through the window outside Layout Mode. |
+| Temporarily hide pinned windows | Choose **Hide all** on the watch or in Quick Settings. **Restore** returns to the prior visibility mode without changing pins. |
+| Point and click | Trigger clicks, A/X right-clicks, B/Y middle-clicks. The stick scrolls. The face button assigned to Layout waits up to 450 ms for a second tap before sending a single mouse click. A and B on the right controller stay immediate. |
+| Arrange a window | Hold Grip to move. Add the stick to adjust distance, or Trigger and the stick to resize and curve. |
+
+**Playspace drag** starts off. Choose **Grip + X** (left) or **Grip + A** (right) under Movement and controls. Aim away from panels, squeeze Grip first, then hold the face button and move your hand. Release to stop. Keep Grip held and tap the same face button twice without moving to reset. Grip + X takes priority over the X shortcut while dragging.
+
+The original **L3** and **R3** options use a held stick click to drag and two quick clicks to reset. **Reset position** in Quick Settings and Meta recenter also reset the offset.
 
 ## What is VRmin?
 

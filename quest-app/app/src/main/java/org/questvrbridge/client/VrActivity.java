@@ -50,7 +50,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     static native void nativeToggleInputLock();
     static native void nativeSetPanelInGame(int id, boolean on);
     static native void nativeSetGameHands(boolean on);
-    static native void nativeCloseGameMenu();
+    static native void nativeSetGameMenu(boolean on);
     static native void nativeSetGameHidden(boolean on);
     static native void nativeSetVersion(String v);
     static native void nativeSetCrashFile(String path);
@@ -147,6 +147,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     private static final int TV_ID = 1;
     private static final float DENSITY = 1.25f;   // píxeles por dp en las pantallas virtuales (nitidez)
 
+    private Link.Listener sessionListener;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<Integer, Panel> panels = new HashMap<>();
     private final Map<Integer, Integer> toolbars = new HashMap<>();   // ventana -> su barra de botones
@@ -163,8 +164,9 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         int zoomP = 0;                // 3D real: cuánto se amplía el video (0 = su tamaño · 100 = ×4)
         boolean inGame;               // se ve durante el juego (abierta desde el menú del juego)
         boolean paused;               // ventana de la sala pausada mientras hay un juego
+        boolean fromLobby;
         boolean overlayHidden;          // hidden by Layout Preset switch
-        boolean overlayPinned = true;   // XSOverlay Pin: stays visible outside Layout Mode
+        boolean overlayPinned;   // XSOverlay Pin: stays visible outside Layout Mode
         boolean overlayLocked = false;  // XSOverlay Lock: click-through outside Layout Mode
         int overlayOpacityPct = -1;     // -1 = inherit global opacity, else 30..100
         int overlayFps = 30;            // per-window capture FPS (15, 30, 60)
@@ -183,6 +185,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         setTitle("VRmin");
         setTaskDescription(new android.app.ActivityManager.TaskDescription("VRmin"));
         I18n.init(this);
+        OverlayControls.migrate(getSharedPreferences("qvb", MODE_PRIVATE));
         Link.I.setContext(this);
         Link.I.useBridge(new Link.Bridge() {
             @Override public void send(String json) { nativeSend(json); }
@@ -219,7 +222,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         nativeSetHandGestures(prefs().getBoolean("handGestures", false));
         applyHandAngles();
         nativeSetHeight(MenuUi.effectiveHeight(prefs()));
-        nativeSetSpaceDrag(prefs().getInt("spaceDrag", 0));
+        nativeSetSpaceDrag(OverlayControls.dragMode(prefs().getInt("spaceDrag", 0)));
         nativeSetVigiaHeight(MenuUi.vigiaHeight(prefs()));
         // Centro óptico de cada ojo (lo usa el foveated encoding): se guarda unos segundos después de entrar
         ui.postDelayed(() -> { try { prefs().edit().putString("fovCenters", nativeFovCenters()).apply(); } catch (Throwable ignored) { } }, 6000);
@@ -231,7 +234,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         initOverlayFromPrefs();
         // Teclado + sincronización remota de HUD / FrameGen / CableOnly / Altura / SpaceDrag / Tuning / Desktop Overlay desde Obelisk FX
         final int[] lastRemoteRev = {-1, -1, -1, -1, -1, -1, -1, -1};
-        Link.I.addListener(new Link.Listener() {
+        sessionListener = new Link.Listener() {
             @Override public void onState(org.json.JSONObject o) {
                 if (o != null) {
                     int hudRev = o.optInt("remoteHudRev", 0);
@@ -264,9 +267,9 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         setHeight(hm);
                     }
                     int sdRev = o.optInt("remoteSpaceDragRev", 0);
-                    if (sdRev > 0 && sdRev != lastRemoteRev[4] && o.has("remoteSpaceDrag") && !o.isNull("remoteSpaceDrag")) {
+                    if (sdRev > 0 && sdRev != lastRemoteRev[4] && (!o.isNull("remoteSpaceDragBinding") || !o.isNull("remoteSpaceDrag"))) {
                         lastRemoteRev[4] = sdRev;
-                        int sd = Math.max(0, Math.min(2, o.optInt("remoteSpaceDrag", 0)));
+                        int sd = OverlayControls.dragMode(o.optInt("remoteSpaceDragBinding", o.optInt("remoteSpaceDrag", 0)));
                         prefs().edit().putInt("spaceDrag", sd).apply();
                         nativeSetSpaceDrag(sd);
                     }
@@ -317,9 +320,13 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                         if (md != null) {
                             final int mdId = md.optInt("id");
                             final int mdW = md.optInt("w", 1600), mdH = md.optInt("h", 1000);
-                            if (mdId != 0 && !panels.containsKey(mdId)) {
+                            if (mdId != 0 && !isWindowOpen(mdId)) {
                                 autoOpenedDesktopId = mdId;
-                                ui.post(() -> openGameWindow(mdId, I18n.t("Pantalla principal"), "", mdW, mdH));
+                                ui.post(() -> {
+                                    if (!tongueCalActive) return;
+                                    if (inGameNow) openGameWindow(mdId, I18n.t("Pantalla principal"), "", mdW, mdH);
+                                    else openWindow(mdId, I18n.t("Pantalla principal"), "", mdW, mdH);
+                                });
                             }
                         }
                     } else if (tongueCalActive && sawTongueCalTrue) {
@@ -355,7 +362,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
                     boolean byClick = now - lastMacClick < 3000
                             && now - lastPanelOpen > 8000   // no al abrir una pantalla o ventana (ni al conectar)
                             && lastMacClick - lastPanelOpen > 1500;
-                    if (t && byClick && prefs().getBoolean("kbAuto", true) && !panels.containsKey(KEYBOARD_ID)) { openKeyboard(lastMacPanel); kbAutoOpened = true; }
+                    if (t && byClick && (!inGameNow || (overlayEnabled && overlaySetVisible)) && prefs().getBoolean("kbAuto", true) && !panels.containsKey(KEYBOARD_ID)) { openKeyboard(lastMacPanel); kbAutoOpened = true; }
                     else if (!t && kbAutoOpened) closeKeyboard();
                 }
             }
@@ -366,7 +373,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void onToast(org.json.JSONObject o) {
                 ui.post(() -> showXsToast(o));
             }
-        });
+        };
+        Link.I.addListener(sessionListener);
         try { nativeSetVersion(getPackageManager().getPackageInfo(getPackageName(), 0).versionName); } catch (Exception ignored) { }
         crashReport();
     }
@@ -524,6 +532,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
 
     /// Durante el juego, las ventanas de la sala dejan de recibir imagen (la Mac deja de mandarla) y vuelven al salir
     private void setGameState(boolean on) {
+        if (!on && inGameNow) saveOverlayLayoutsToPrefs();
         inGameNow = on;
         loading.onGameState(on);
         for (Panel p : panels.values()) {
@@ -534,8 +543,17 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (!on) {
             vrSessionStartMs = 0;
             overlaySessionRestored = false;
-            saveOverlayLayoutsToPrefs();
+            overlaySetVisible = true;
+            for (Panel p : panels.values()) {
+                if (!p.inGame || p.win == null) continue;
+                if (p.fromLobby) returnToLobby(p);
+                else {
+                    p.overlayHidden = true;
+                    syncOverlayWindow(p);
+                }
+            }
             closeGameMenuPanel(false);
+            closeKeyboard();
             overlayEditMode = false;
             nativeSetOverlayEditMode(false);
             closeOverlayPicker();
@@ -549,16 +567,20 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     }
 
     private void openGameMenu() {
-        if (panels.containsKey(GAME_MENU_ID)) return;
+        if (!inGameNow || panels.containsKey(GAME_MENU_ID)) return;
         Panel p = createPanel(GAME_MENU_ID, 1300, 820, 0.95f, false);
-        if (p == null) return;
+        if (p == null) { nativeSetGameMenu(false); return; }
+        nativeSetGameMenu(true); // Also block game input when opened via the wrist or toolbar gear.
         p.inGame = true;
         nativeSetPanelInGame(GAME_MENU_ID, true);
         p.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         gameMenu = new GameMenuUi(p.pres.getContext(), new GameMenuUi.Host() {
             @Override public void closeGameMenu() { closeGameMenuPanel(true); }
-            @Override public void openGameWindow(int id, String app, String title, int w, int h) { VrActivity.this.openGameWindow(id, app, title, w, h); }
-            @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame; }
+            @Override public void openGameWindow(int id, String app, String title, int w, int h) {
+                closeGameMenuPanel(true);
+                VrActivity.this.openGameWindow(id, app, title, w, h);
+            }
+            @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame && !q.overlayHidden; }
             @Override public void setHud(boolean on) { VrActivity.this.setHud(on); }
             @Override public void setFrameGen(int mode) { nativeSetFrameGen(mode); }
             @Override public void setGameHands(boolean on) { nativeSetGameHands(on); }
@@ -568,7 +590,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public boolean vigia() { return vigiaOn; }
             @Override public void vigiaCalibrate() { nativeVigiaCalibrate(); closeGameMenuPanel(true); }
             @Override public void applyHeight() { VrActivity.this.setHeight(MenuUi.effectiveHeight(prefs())); }
-            @Override public void setSpaceDrag(int mode) { nativeSetSpaceDrag(mode); }
+            @Override public void setSpaceDrag(int mode) { VrActivity.this.setSpaceDrag(mode); }
             @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
             @Override public void setDeskSharpen(boolean on) { nativeSetDeskSharpen(on); }
             @Override public void setOverlayDeskAudio(int mode) { VrActivity.this.setOverlayDeskAudio(mode); }
@@ -576,11 +598,35 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void applyGestures() { VrActivity.this.applyGestures(); }
             @Override public void handCalibrate(java.util.function.IntConsumer done) { VrActivity.this.handCalibrate(done); }
             @Override public void resetHandCal() { prefs().edit().remove("handCal").remove("handCal2").apply(); applyHandAngles(); }
-            @Override public boolean isDesktopOpen() { return isOverlayDesktopOpen(); }
+            @Override public boolean layoutActive() { return overlayEditMode; }
+            @Override public int openWindowCount() {
+                int count = 0;
+                for (Panel p : panels.values()) if (p.win != null && p.inGame && !p.overlayHidden) count++;
+                return count;
+            }
+            @Override public boolean hasPinnedWindow() { return hasPinnedOverlay(); }
+            @Override public boolean windowsHidden() { return !overlaySetVisible; }
+            @Override public void toggleVisibility() {
+                closeGameMenuPanel(true);
+                toggleOverlayVisibility();
+            }
+            @Override public void toggleLayout() {
+                closeGameMenuPanel(true);
+                setOverlayEditMode(!overlayEditMode);
+            }
+            @Override public void setOverlayShortcut(String value) { VrActivity.this.setOverlayShortcut(value); }
+            @Override public void setOverlayEnabled(boolean on) {
+                applyOverlayRemote(new org.json.JSONObject(java.util.Collections.singletonMap("enabled", on)));
+                Link.I.send("{\"type\":\"overlay\",\"overlayEnabled\":" + on + "}");
+            }
+            @Override public boolean isDesktopOpen() { return isDesktopVisible(); }
             @Override public void toggleDesktop() {
-                boolean wasOpen = isOverlayDesktopOpen();
+                if (!isDesktopVisible()) {
+                    closeGameMenuPanel(true);
+                    if (!overlayEditMode) setOverlayEditMode(true);
+                    if (isOverlayDesktopOpen()) return;
+                }
                 toggleOverlayDesktop();
-                if (!wasOpen) closeGameMenuPanel(true);
             }
             @Override public void toMainMenu() { closeGameMenuPanel(true); nativeExitVR(); }
         });
@@ -592,28 +638,58 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         Panel p = panels.remove(GAME_MENU_ID);
         if (gameMenu != null) { gameMenu.stop(); gameMenu = null; }
         if (p != null) { release(p); nativeDestroyPanel(GAME_MENU_ID); }
-        if (tellNative) nativeCloseGameMenu();
+        if (tellNative) nativeSetGameMenu(false);
     }
 
     /// Ventana o monitor de la Mac abierto desde el menú del juego o XSOverlay: flota delante tuyo durante el juego
     private void openGameWindow(int id, String app, String title, int w, int h) {
-        Panel p = panels.get(id);
-        if (p == null) { openWindow(id, app, title, w, h); p = panels.get(id); }
+        if (!inGameNow || !overlayEnabled) return;
+        if (!overlayEditMode) setOverlayEditMode(true);
+        Panel p = attachOverlayWindow(id, app, title, w, h, null);
         if (p == null) return;
-        p.winApp = app; p.winTitle = title; p.winW = w; p.winH = h;
-        if (p.paused && p.win != null) { p.win.start(); p.paused = false; }
-        p.inGame = true;
-        p.overlayHidden = false;
-        overlaySetVisible = true;
-        nativeSetPanelInGame(id, true);
-        nativeSetPanelHidden(id, false);
-        nativeSetPanelPinned(id, p.overlayPinned);
-        nativeSetPanelLocked(id, p.overlayLocked);
-        nativeSetPanelOpacity(id, p.overlayOpacityPct < 0 ? -1f : p.overlayOpacityPct / 100f);
-        nativeSetPanelAnchor(id, p.overlayAnchor);
-        if (p.xsPaint != null) p.xsPaint.run();
         saveOverlayLayoutsToPrefs();
         refreshOverlayUi();
+    }
+
+    // Restoring a preset must never snapshot or mutate the list being restored.
+    private Panel attachOverlayWindow(int id, String app, String title, int w, int h, SavedWin saved) {
+        if (!panels.containsKey(id)) openWindow(id, app, title, w, h);
+        Panel p = panels.get(id);
+        if (p == null || p.win == null) return null;
+        p.winApp = app; p.winTitle = title; p.winW = w; p.winH = h;
+        // One capture can be shared between presets, but each has its own modifiers.
+        if (!p.inGame || p.overlayHidden || saved != null) {
+            p.overlayPinned = saved != null && saved.pinned;
+            p.overlayLocked = saved != null && saved.locked;
+            p.overlayOpacityPct = saved == null ? -1 : saved.opacityPct;
+            p.overlayFps = saved != null && (saved.fps == 15 || saved.fps == 60) ? saved.fps : 30;
+            p.overlayAnchor = saved == null ? 0 : saved.anchorMode;
+            nativeSetPanelInGame(id, true);
+            nativeSetPanelPinned(id, p.overlayPinned);
+            nativeSetPanelLocked(id, p.overlayLocked);
+            nativeSetPanelOpacity(id, p.overlayOpacityPct < 0 ? -1f : p.overlayOpacityPct / 100f);
+            nativeSetPanelAnchor(id, p.overlayAnchor);
+            if (saved != null && saved.relPose != null && saved.anchorMode < 2) nativeSetPanelRelPose(id, saved.relPose);
+            p.win.setOverlayFps(p.overlayFps);
+            if (p.xsPaint != null) p.xsPaint.run();
+        }
+        p.inGame = true;
+        p.overlayHidden = false;
+        syncOverlayWindow(p);
+        return p;
+    }
+
+    private void syncOverlayWindow(Panel p) {
+        int id = p.win.id;
+        boolean hidden = !inGameNow || !overlayEnabled || !overlaySetVisible || p.overlayHidden;
+        nativeSetPanelHidden(id, hidden);
+        boolean stream = !hidden && (overlayEditMode || p.overlayPinned);
+        if (stream && p.paused) { p.win.start(); p.paused = false; }
+        if (!stream && !p.paused) { p.win.stop(); p.paused = true; }
+    }
+
+    private void syncOverlayWindows() {
+        for (Panel p : panels.values()) if (p.win != null && p.inGame) syncOverlayWindow(p);
     }
 
     // ------------------------------------------------------------------ XSOverlay-Inspired In-Game Desktop & Wristwatch
@@ -623,13 +699,14 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     private boolean overlayEnabled = true;
     private boolean overlayWatchEnabled = true;
     private int overlayWatchHand = 0;         // 0 = left, 1 = right
-    private String overlayShortcut = "menu2x";
+    private String overlayShortcut = OverlayControls.DEFAULT;
     private int overlayOpacity = 100;
     private int overlayCurve = 1;             // 0 = flat, 1 = subtle, 2 = curved
     private int overlayDeskAudio = 0;
     private boolean overlayEditMode = false;  // XSOverlay Layout Mode
     private int overlayActiveSet = 0;         // Active Layout Preset (0..2)
     private boolean overlaySetVisible = true;
+    private boolean resumeLayout;
     private boolean overlaySessionRestored = false;
     private long vrSessionStartMs = 0;
     private OverlayWatchUi overlayWatch;
@@ -652,12 +729,6 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         new java.util.ArrayList<SavedWin>(), new java.util.ArrayList<SavedWin>(), new java.util.ArrayList<SavedWin>()
     };
 
-    private static int shortcutCode(String s) {
-        if ("y2x".equals(s)) return 1;
-        if ("watchOnly".equals(s)) return 2;
-        return 0;
-    }
-
     private static float curveAmountFor(int c) {
         return c == 2 ? 0.62f : c == 1 ? 0.30f : 0.0f;
     }
@@ -667,7 +738,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         overlayEnabled = pr.getBoolean("overlayEnabled", true);
         overlayWatchEnabled = pr.getBoolean("overlayWatchEnabled", true);
         overlayWatchHand = pr.getInt("overlayWatchHand", 0);
-        overlayShortcut = pr.getString("overlayShortcut", "menu2x");
+        overlayShortcut = pr.getString("overlayShortcut", OverlayControls.DEFAULT);
         overlayOpacity = Math.max(50, Math.min(100, pr.getInt("overlayOpacity", 100)));
         overlayCurve = Math.max(0, Math.min(2, pr.getInt("overlayCurve", 1)));
         overlayDeskAudio = Math.max(0, Math.min(2, pr.getInt("overlayDeskAudio", 0)));
@@ -758,7 +829,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         }
         overlaySessionRestored = true;
         if (!overlaySets[overlayActiveSet].isEmpty()) {
-            showActiveSet(false);
+            showActiveSet();
         }
     }
 
@@ -800,7 +871,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     }
 
     private void showXsToast(org.json.JSONObject o) {
-        if (!overlayEnabled || o == null) return;
+        if (!inGameNow || !overlayEnabled || o == null) return;
         String title = o.optString("title", "Notification");
         String content = o.optString("content", "");
         String app = o.optString("app", "Obelisk FX");
@@ -868,7 +939,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     }
 
     private void pushOverlayConfigNative() {
-        nativeSetOverlayConfig(overlayEnabled, overlayWatchHand, shortcutCode(overlayShortcut), overlayOpacity / 100f, curveAmountFor(overlayCurve));
+        nativeSetOverlayConfig(overlayEnabled, overlayWatchHand, OverlayControls.shortcutCode(overlayShortcut), overlayOpacity / 100f, curveAmountFor(overlayCurve));
         nativeSetOverlayWatchEnabled(overlayWatchEnabled);
     }
 
@@ -878,7 +949,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (wv.has("enabled")) overlayEnabled = wv.optBoolean("enabled", true);
         if (wv.has("watchEnabled")) overlayWatchEnabled = wv.optBoolean("watchEnabled", true);
         if (wv.has("watchHand")) overlayWatchHand = Math.max(0, Math.min(1, wv.optInt("watchHand", 0)));
-        if (wv.has("shortcut")) overlayShortcut = wv.optString("shortcut", "menu2x");
+        if (wv.has("shortcut")) overlayShortcut = wv.optString("shortcut", OverlayControls.DEFAULT);
         if (wv.has("opacity")) overlayOpacity = Math.max(50, Math.min(100, wv.optInt("opacity", 100)));
         if (wv.has("curve")) overlayCurve = Math.max(0, Math.min(2, wv.optInt("curve", 1)));
         if (wv.has("deskAudio")) overlayDeskAudio = Math.max(0, Math.min(2, wv.optInt("deskAudio", 0)));
@@ -895,12 +966,16 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         pushOverlayConfigNative();
         if (inGameNow) {
             if (!overlayEnabled) {
-                setOverlayEditMode(false); closeOverlayPicker(); hideXsToast(); destroyOverlayWatch();
+                setOverlayEditMode(false); closeKeyboard(); hideXsToast(); destroyOverlayWatch();
             } else if (!overlayWatchEnabled) {
                 destroyOverlayWatch();
             } else if (!prevEn || !prevWatch) {
                 ensureOverlayWatch();
             }
+        }
+        if (inGameNow && overlayEnabled && !prevEn) {
+            maybeRestoreSavedLayoutForSession();
+            syncOverlayWindows();
         }
         refreshOverlayUi();
     }
@@ -915,6 +990,10 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         overlayWatch = new OverlayWatchUi(p.pres.getContext(), new OverlayWatchUi.Host() {
             @Override public boolean isEditMode() { return overlayEditMode; }
             @Override public void toggleEditMode() { setOverlayEditMode(!overlayEditMode); }
+            @Override public String shortcut() { return overlayShortcut; }
+            @Override public boolean hidden() { return !overlaySetVisible; }
+            @Override public boolean hasPinnedWindow() { return hasPinnedOverlay(); }
+            @Override public void toggleVisibility() { toggleOverlayVisibility(); }
             @Override public boolean isPickerOpen() { return panels.containsKey(OVERLAY_PICKER_ID); }
             @Override public void togglePicker() { toggleOverlayPicker(); }
             @Override public boolean isKeyboardOpen() { return panels.containsKey(KEYBOARD_ID); }
@@ -956,7 +1035,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         overlayPicker = new OverlayPickerUi(p.pres.getContext(), new OverlayPickerUi.Host() {
             @Override public void closePicker() { closeOverlayPicker(); }
             @Override public boolean isEditMode() { return overlayEditMode; }
-            @Override public void setEditMode(boolean on) { setOverlayEditMode(on); }
+            @Override public void setEditMode(boolean on) { VrActivity.this.setOverlayEditMode(on); }
+            @Override public String shortcut() { return overlayShortcut; }
             @Override public int activeSet() { return overlayActiveSet; }
             @Override public void selectSet(int idx) { selectOverlaySet(idx); }
             @Override public boolean isDesktopOpen() { return isOverlayDesktopOpen(); }
@@ -968,7 +1048,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public boolean isWindowOpen(int id) { Panel q = panels.get(id); return q != null && q.inGame && !q.overlayHidden; }
             @Override public void toggleGameWindow(int id, String app, String title, int w, int h) {
                 Panel q = panels.get(id);
-                if (q != null && q.inGame && !q.overlayHidden) { closeWindow(id); saveOverlayLayoutsToPrefs(); }
+                if (q != null && q.inGame && !q.overlayHidden) closeWindow(id);
                 else openGameWindow(id, app, title, w, h);
                 refreshOverlayUi();
             }
@@ -978,7 +1058,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void adjustOpacity(int id, int deltaPct) { adjustPanelOpacity(id, deltaPct); }
             @Override public void cycleFps(int id) { cyclePanelFps(id); }
             @Override public void cycleAnchor(int id) { cyclePanelAnchor(id); }
-            @Override public void closeOverlay(int id) { closeWindow(id); saveOverlayLayoutsToPrefs(); refreshOverlayUi(); }
+            @Override public void closeOverlay(int id) { closeWindow(id); }
             @Override public int watchHand() { return overlayWatchHand; }
             @Override public void setWatchHand(int hand) { onOverlaySwapHand(hand); }
             @Override public void toggleGameMenu() {
@@ -993,7 +1073,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
 
     private void toggleOverlayPicker() {
         if (panels.containsKey(OVERLAY_PICKER_ID)) closeOverlayPicker();
-        else openOverlayPicker();
+        else if (overlayEditMode) openOverlayPicker();
+        else setOverlayEditMode(true);
     }
 
     private void closeOverlayPicker() {
@@ -1003,30 +1084,36 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         refreshOverlayUi();
     }
 
+    private boolean hasPinnedOverlay() {
+        for (Panel p : panels.values()) {
+            if (p.win != null && p.inGame && !p.overlayHidden && p.overlayPinned) return true;
+        }
+        return false;
+    }
+
+    // Temporarily hide pins without unpinning them or replacing the active preset.
+    private void toggleOverlayVisibility() {
+        overlaySetVisible = !overlaySetVisible;
+        if (!overlaySetVisible) {
+            resumeLayout = overlayEditMode;
+            setOverlayEditMode(false);
+            closeKeyboard();
+        } else setOverlayEditMode(resumeLayout);
+    }
+
     private void setOverlayEditMode(boolean on) {
-        overlayEditMode = on;
-        nativeSetOverlayEditMode(on);
         if (on) {
-            overlaySessionRestored = true;
-            // Entering XSOverlay Layout Mode: resume streams for any unpinned windows and open the Layout Toolbar
-            for (Panel q : panels.values()) {
-                if (q.win != null && q.inGame && !q.overlayHidden && q.paused) {
-                    q.win.start();
-                    q.paused = false;
-                }
-            }
-            if (inGameNow) openOverlayPicker();
+            if (!inGameNow || !overlayEnabled) return;
+            overlaySetVisible = true;
+            maybeRestoreSavedLayoutForSession();
         } else {
-            // Exiting XSOverlay Layout Mode: persist layout poses/settings, close Layout Toolbar, pause unpinned streams
             saveOverlayLayoutsToPrefs();
             closeOverlayPicker();
-            for (Panel q : panels.values()) {
-                if (q.win != null && q.inGame && !q.overlayHidden && !q.overlayPinned && !q.paused) {
-                    q.win.stop();
-                    q.paused = true;
-                }
-            }
         }
+        overlayEditMode = on;
+        nativeSetOverlayEditMode(on);
+        syncOverlayWindows();
+        if (on) openOverlayPicker();
         refreshOverlayUi();
     }
 
@@ -1049,10 +1136,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (q == null || q.win == null) return;
         q.overlayPinned = !q.overlayPinned;
         nativeSetPanelPinned(id, q.overlayPinned);
-        if (!overlayEditMode) {
-            if (!q.overlayPinned && !q.paused) { q.win.stop(); q.paused = true; }
-            else if (q.overlayPinned && q.paused) { q.win.start(); q.paused = false; }
-        }
+        syncOverlayWindow(q);
         if (q.xsPaint != null) q.xsPaint.run();
         saveOverlayLayoutsToPrefs();
         refreshOverlayUi();
@@ -1084,7 +1168,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         if (q == null || q.win == null) return;
         int next = q.overlayFps <= 15 ? 30 : (q.overlayFps <= 30 ? 60 : 15);
         q.overlayFps = next;
-        Link.I.send("{\"type\":\"winfps\",\"id\":" + id + ",\"fps\":" + next + "}");
+        q.win.setOverlayFps(next);
         saveOverlayLayoutsToPrefs();
         refreshOverlayUi();
     }
@@ -1110,9 +1194,11 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         refreshOverlayUi();
     }
 
-    private boolean hasVisibleInGameMacWin() {
-        for (Panel q : panels.values()) if (q.win != null && q.inGame && !q.overlayHidden) return true;
-        return false;
+    private boolean isDesktopVisible() {
+        org.json.JSONObject st = Link.I.state();
+        org.json.JSONObject md = st == null ? null : st.optJSONObject("mainDisplay");
+        Panel p = md == null ? null : panels.get(md.optInt("id"));
+        return p != null && p.inGame && !p.paused && !p.overlayHidden;
     }
 
     private boolean isOverlayDesktopOpen() {
@@ -1132,7 +1218,6 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         Panel q = panels.get(mdId);
         if (q != null && q.inGame && !q.overlayHidden) {
             closeWindow(mdId);
-            saveOverlayLayoutsToPrefs();
         } else {
             openGameWindow(mdId, md.optString("name", I18n.t("Pantalla principal")), "", md.optInt("w", 1600), md.optInt("h", 1000));
         }
@@ -1158,44 +1243,11 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         }
     }
 
-    private void showActiveSet(boolean openDesktopIfEmpty) {
-        java.util.List<SavedWin> list = overlaySets[overlayActiveSet];
-        overlaySetVisible = true;
-        if (list.isEmpty()) {
-            if (openDesktopIfEmpty) toggleOverlayDesktop();
-            refreshOverlayUi();
-            return;
-        }
-        for (SavedWin sw : list) {
+    private void showActiveSet() {
+        for (SavedWin sw : overlaySets[overlayActiveSet]) {
             int resolvedId = resolveSavedWinId(sw);
             if (resolvedId == 0) continue;
-            Panel q = panels.get(resolvedId);
-            if (q == null) {
-                openGameWindow(resolvedId, sw.app, sw.title, sw.w, sw.h);
-                q = panels.get(resolvedId);
-            } else {
-                q.inGame = true;
-                q.overlayHidden = false;
-                nativeSetPanelInGame(resolvedId, true);
-                nativeSetPanelHidden(resolvedId, false);
-            }
-            if (q != null) {
-                q.overlayPinned = sw.pinned;
-                q.overlayLocked = sw.locked;
-                q.overlayOpacityPct = sw.opacityPct;
-                q.overlayFps = sw.fps > 0 ? sw.fps : 30;
-                q.overlayAnchor = sw.anchorMode;
-                nativeSetPanelPinned(resolvedId, sw.pinned);
-                nativeSetPanelLocked(resolvedId, sw.locked);
-                nativeSetPanelOpacity(resolvedId, sw.opacityPct < 0 ? -1f : sw.opacityPct / 100f);
-                nativeSetPanelAnchor(resolvedId, sw.anchorMode);
-                if (q.overlayFps != 30) Link.I.send("{\"type\":\"winfps\",\"id\":" + resolvedId + ",\"fps\":" + q.overlayFps + "}");
-                boolean shouldStream = overlayEditMode || sw.pinned;
-                if (shouldStream && q.paused && q.win != null) { q.win.start(); q.paused = false; }
-                else if (!shouldStream && !q.paused && q.win != null) { q.win.stop(); q.paused = true; }
-                if (q.xsPaint != null) q.xsPaint.run();
-            }
-            if (sw.relPose != null && sw.anchorMode < 2) nativeSetPanelRelPose(resolvedId, sw.relPose);
+            attachOverlayWindow(resolvedId, sw.app, sw.title, sw.w, sw.h, sw);
         }
         refreshOverlayUi();
     }
@@ -1209,25 +1261,25 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             Panel q = e.getValue();
             if (q.win != null && q.inGame && !q.overlayHidden) {
                 q.overlayHidden = true;
-                nativeSetPanelHidden(e.getKey(), true);
-                if (!q.paused) { q.win.stop(); q.paused = true; }
+                syncOverlayWindow(q);
             }
         }
         overlayActiveSet = idx;
-        showActiveSet(false);
+        showActiveSet();
         saveOverlayLayoutsToPrefs();
     }
 
     private void refreshOverlayUi() {
+        if (gameMenu != null) gameMenu.render();
         if (overlayWatch != null) overlayWatch.render();
-        if (overlayPicker != null) overlayPicker.render(true);
+        if (overlayPicker != null) overlayPicker.render(false);
     }
 
-    /** Called from native OpenXR on XSOverlay Layout Mode shortcut (double-tap Left Menu or Left Y). */
+    /** Called from native OpenXR on XSOverlay Layout Mode shortcut (double-tap Left Menu, X or Y). */
     @SuppressWarnings("unused")
     void onOverlayToggle() {
         runOnUiThread(() -> {
-            if (!inGameNow || !overlayEnabled) return;
+            if (!inGameNow || !overlayEnabled || gameMenu != null) return;
             setOverlayEditMode(!overlayEditMode);
         });
     }
@@ -1310,6 +1362,11 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
 
     @Override
     protected void onDestroy() {
+        Link.I.removeListener(sessionListener);
+        if (gameMenu != null) gameMenu.stop();
+        if (overlayPicker != null) overlayPicker.stop();
+        if (overlayWatch != null) overlayWatch.stop();
+        ui.removeCallbacksAndMessages(null);
         for (Panel p : panels.values()) release(p);
         panels.clear();
         super.onDestroy();
@@ -1612,7 +1669,19 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override public void setLaserNoTouch(boolean on) { nativeSetLaserNoTouch(on); }
     @Override public void setHandGestures(boolean on) { nativeSetHandGestures(on); }
     @Override public void setHeight(float m) { nativeSetHeight(m); nativeSetVigiaHeight(MenuUi.vigiaHeight(prefs())); }
-    @Override public void setSpaceDrag(int mode) { nativeSetSpaceDrag(mode); }
+    @Override public void setSpaceDrag(int mode) {
+        prefs().edit().putInt("spaceDrag", mode).apply();
+        nativeSetSpaceDrag(mode);
+        Link.I.send(OverlayControls.dragPreference(mode));
+    }
+
+    @Override public void setOverlayShortcut(String value) {
+        overlayShortcut = value;
+        prefs().edit().putString("overlayShortcut", value).apply();
+        pushOverlayConfigNative();
+        Link.I.send("{\"type\":\"overlay\",\"overlayShortcut\":\"" + value + "\"}");
+        refreshOverlayUi();
+    }
     @Override public void resetSpaceDrag() { nativeResetSpaceDrag(); }
     @Override public void setDeskSharpen(boolean on) { nativeSetDeskSharpen(on); }
 
@@ -1649,7 +1718,22 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override public void setLight(float g) { nativeSetLight(g); }
     @Override public void setImage(float b, float c, float s, float sharp, float warm) { nativeSetImage(b, c, s, sharp, warm); }
     @Override public void setSgsr(boolean on) { nativeSetSgsr(on); }
-    @Override public boolean isWindowOpen(int id) { return panels.containsKey(id); }
+    @Override public boolean isWindowOpen(int id) {
+        Panel p = panels.get(id);
+        return p != null && !p.overlayHidden;
+    }
+
+    private void returnToLobby(Panel p) {
+        int id = p.win.id;
+        if (!p.paused) p.win.stop();
+        p.inGame = p.overlayHidden = p.paused = false;
+        p.fromLobby = true;
+        nativeSetPanelInGame(id, false);
+        nativeSetPanelHidden(id, false);
+        nativeSetPanelAnchor(id, 0);
+        p.win.setOverlayFps(0);
+        p.win.start();
+    }
     private int env = 0;
 
     /// Al cambiar de ambiente, la barra de la pantalla principal se arma de nuevo (con o sin tamaño y curva)
@@ -1672,7 +1756,12 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     /// Cada ventana de la Mac flota aparte en la sala (si ya está abierta, no se duplica)
     @Override
     public void openWindow(int id, String app, String title, int w, int h) {
-        if (panels.containsKey(id) || id == TV_ID) return;
+        if (id == TV_ID) return;
+        Panel existing = panels.get(id);
+        if (existing != null) {
+            if (!inGameNow && existing.overlayHidden && existing.win != null) returnToLobby(existing);
+            return;
+        }
         float k = Math.min(1.0f, 1300f / Math.max(w, h));
         int dw = Math.max(400, Math.round(w * k)), dh = Math.max(300, Math.round(h * k));
         float baseW = inGameNow ? 1.10f : 1.6f;
@@ -1684,7 +1773,9 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             @Override public void onVideoRect(float x0, float y0, float x1, float y1) { nativePanelRect(id, x0, y0, x1, y1); }
         }, id, app, title, w, h);
         show(p, p.win.view());
-        p.win.start();
+        p.fromLobby = !inGameNow;
+        p.paused = inGameNow; // Wait for preset visibility and frame rate before requesting capture.
+        if (!p.paused) p.win.start();
         createToolbar(id, p);
         syncOpenWindowCount();
     }
@@ -2314,6 +2405,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         release(p);
         nativeDestroyPanel(id);
         syncOpenWindowCount();
+        if (p.inGame && p.win != null && !p.overlayHidden) saveOverlayLayoutsToPrefs();
         refreshOverlayUi();
     }
 }

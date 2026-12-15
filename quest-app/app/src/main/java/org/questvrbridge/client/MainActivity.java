@@ -20,6 +20,7 @@ public class MainActivity extends Activity implements MenuUi.Host {
         setTitle("VRmin");
         setTaskDescription(new android.app.ActivityManager.TaskDescription("VRmin"));
         I18n.init(this);
+        OverlayControls.migrate(getSharedPreferences("qvb", MODE_PRIVATE));
         menu = new MenuUi(this, this);
         setContentView(menu.view());
         verificarCompra();
@@ -74,6 +75,22 @@ public class MainActivity extends Activity implements MenuUi.Host {
     @Override protected void onStop() { super.onStop(); menu.stop(); Link.I.release(); }
 
     @Override public boolean inVR() { return false; }
+    @Override public void setSpaceDrag(int mode) {
+        getSharedPreferences("qvb", MODE_PRIVATE).edit().putInt("spaceDrag", mode).apply();
+        Link.I.send(OverlayControls.dragPreference(mode));
+    }
+    @Override public void setOverlayShortcut(String value) {
+        getSharedPreferences("qvb", MODE_PRIVATE).edit().putString("overlayShortcut", value).apply();
+        Link.I.send("{\"type\":\"overlay\",\"overlayShortcut\":\"" + value + "\"}");
+    }
+    @Override public void setOverlayWatchEnabled(boolean on) {
+        getSharedPreferences("qvb", MODE_PRIVATE).edit().putBoolean("overlayWatchEnabled", on).apply();
+        Link.I.send("{\"type\":\"overlay\",\"overlayWatchEnabled\":" + on + "}");
+    }
+    @Override public void setOverlayDeskAudio(int mode) {
+        getSharedPreferences("qvb", MODE_PRIVATE).edit().putInt("overlayDeskAudio", mode).apply();
+        Link.I.send("{\"type\":\"overlay\",\"overlayDeskAudio\":" + mode + "}");
+    }
     @Override public void exitVR() { }
     @Override public void quitApp() { finishAffinity(); new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> System.exit(0), 300); }
     @Override public void closeAllWindows() { WindowActivity.closeAll(); }

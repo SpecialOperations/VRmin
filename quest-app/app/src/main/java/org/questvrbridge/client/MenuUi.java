@@ -66,12 +66,13 @@ final class MenuUi implements Link.Listener {
         default void setHandGestures(boolean on) { }
         /** Altura en la sala y en los juegos (0 = la real). */
         default void setHeight(float m) { }
-        /** Playspace Drag (0 = apagado, 1 = stick izquierdo, 2 = stick derecho). */
+        /** Playspace Drag (0 = apagado, 1/2 = stick, 3/4 = Grip + X/A). */
         default void setSpaceDrag(int mode) { }
         default void resetSpaceDrag() { }
         default void setDeskSharpen(boolean on) { }
         default void setOverlayDeskAudio(int mode) { }
         default void setOverlayWatchEnabled(boolean on) { }
+        default void setOverlayShortcut(String value) { }
         default void setCableOnly(boolean on) { }
         default void applyGestures() { }
         default void setHandMove(boolean on) { }
@@ -690,6 +691,7 @@ final class MenuUi implements Link.Listener {
     private int lastRemoteHudRev = -1;
     private int lastRemoteFrameGenRev = -1;
     private int lastRemoteCableRev = -1;
+    private int lastDragRev = -1, lastOverlayRev = -1;
     private boolean autoCalVr = false;
 
     @Override
@@ -722,6 +724,22 @@ final class MenuUi implements Link.Listener {
             prefs().edit().putBoolean("cableOnly", on).apply();
             host.setCableOnly(on);
             prefChanged = true;
+        }
+        // In immersive mode VrActivity applies the same updates to native OpenXR.
+        if (!host.inVR()) {
+            int dragRev = o.optInt("remoteSpaceDragRev");
+            if (dragRev > 0 && dragRev != lastDragRev && (!o.isNull("remoteSpaceDrag") || !o.isNull("remoteSpaceDragBinding"))) {
+                lastDragRev = dragRev;
+                int mode = o.optInt("remoteSpaceDragBinding", o.optInt("remoteSpaceDrag", 0));
+                prefs().edit().putInt("spaceDrag", OverlayControls.dragMode(mode)).apply();
+            }
+            JSONObject overlay = o.optJSONObject("overlay");
+            if (overlay != null && overlay.optInt("rev") > 0 && overlay.optInt("rev") != lastOverlayRev) {
+                lastOverlayRev = overlay.optInt("rev");
+                prefs().edit().putString("overlayShortcut", overlay.optString("shortcut", OverlayControls.DEFAULT))
+                        .putBoolean("overlayWatchEnabled", overlay.optBoolean("watchEnabled", true))
+                        .putInt("overlayDeskAudio", overlay.optInt("deskAudio", 0)).apply();
+            }
         }
         if (prefChanged) drawnKey = "";
         AppUpdater.handleState(ctx, o);
@@ -765,6 +783,9 @@ final class MenuUi implements Link.Listener {
         JSONObject st = Link.I.state();
         boolean conn = Link.I.isConnected();
         String key = tab + "|" + conn + "|" + monitorsMode + "|";
+        if (tab == TAB_SET) key += prefs().getString("overlayShortcut", OverlayControls.DEFAULT)
+                + prefs().getInt("spaceDrag", 0) + prefs().getBoolean("overlayWatchEnabled", true)
+                + prefs().getInt("overlayDeskAudio", 0);
         if (tab == TAB_MACS) {
             StringBuilder k = new StringBuilder();
             for (Link.Mac m : Link.I.macs()) k.append(m.name).append(m.ip).append(m.usb);
@@ -1567,14 +1588,14 @@ final class MenuUi implements Link.Listener {
                         host.setOverlayWatchEnabled(on);
                         redraw();
                     });
-            option(content, I18n.t("Arrastre del espacio (Space Drag)"), I18n.t("Mantené apretado el stick para moverte en el espacio · doble clic para volver"),
-                    new String[]{I18n.t("Apagado"), I18n.t("Stick izquierdo"), I18n.t("Stick derecho")},
-                    Math.max(0, Math.min(2, prefs().getInt("spaceDrag", 0))),
-                    i -> {
-                        prefs().edit().putInt("spaceDrag", i).apply();
-                        host.setSpaceDrag(i);
-                        Link.I.send("{\"type\":\"pref\",\"spaceDrag\":" + i + "}");
-                    });
+            String shortcut = prefs().getString("overlayShortcut", OverlayControls.DEFAULT);
+            option(content, I18n.t("Atajo del modo de diseño"), I18n.t("Tocá dos veces para mostrar u ocultar las ventanas sin fijar."),
+                    OverlayControls.shortcutLabels(), OverlayControls.shortcutIndex(shortcut),
+                    i -> { host.setOverlayShortcut(OverlayControls.SHORTCUTS[i]); redraw(); });
+            int drag = OverlayControls.dragMode(prefs().getInt("spaceDrag", 0));
+            option(content, I18n.t("Arrastre del espacio (Space Drag)"), OverlayControls.dragHint(drag),
+                    OverlayControls.dragLabels(), OverlayControls.dragIndex(drag),
+                    i -> { host.setSpaceDrag(OverlayControls.DRAG_MODES[i]); redraw(); });
             content.addView(Ui.section(ctx, I18n.t("Calidad")));
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
             navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");

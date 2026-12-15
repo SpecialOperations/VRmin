@@ -65,6 +65,8 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #include "cam.h"
+#include "space_drag.h"
+#include "overlay_shortcut.h"
 
 static const int NATIVE_PORT = 9100;
 static const int BEACON_PORT = 9101;
@@ -1613,7 +1615,7 @@ Java_org_questvrbridge_client_VrActivity_nativeSetPanelInGame(JNIEnv *, jclass, 
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetGameHands(JNIEnv *, jclass, jboolean on) { g_gameHands = on; }
 extern "C" JNIEXPORT void JNICALL
-Java_org_questvrbridge_client_VrActivity_nativeCloseGameMenu(JNIEnv *, jclass) { g_gameMenu = false; }
+Java_org_questvrbridge_client_VrActivity_nativeSetGameMenu(JNIEnv *, jclass, jboolean on) { g_gameMenu = on; }
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetGameHidden(JNIEnv *, jclass, jboolean on) { g_gameHidden = on; }
 extern "C" JNIEXPORT void JNICALL
@@ -1623,13 +1625,15 @@ static std::atomic<float> g_heightM{0.0f};
 static std::atomic<bool> g_heightDirty{true};
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetHeight(JNIEnv *, jclass, jfloat m) { g_heightM = m; g_heightDirty = true; }
-// Playspace Drag (estilo OVR Advanced Settings): 0 = apagado, 1 = stick izquierdo, 2 = stick derecho
+// Playspace Drag: 0 = apagado, 1/2 = stick izquierdo/derecho, 3/4 = Grip + X/A
 static std::atomic<int> g_spaceDragMode{0};
 static std::atomic<bool> g_spaceDragReset{false};
-static float g_dragOff[3] = {0.f, 0.f, 0.f};   // solo hilo de dibujo
+static SpaceDrag g_drag;   // solo hilo de dibujo
+static SpaceDrag::Position g_dragHand[2];
+static bool g_dragTracked[2];
 extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetSpaceDrag(JNIEnv *, jclass, jint mode) {
-    int m = std::max(0, std::min(2, (int)mode));
+    const int m = SpaceDrag::hand(mode) >= 0 ? mode : 0;
     g_spaceDragMode = m;
     if (m == 0) g_spaceDragReset = true;
 }
@@ -1787,7 +1791,7 @@ static const int OVERLAY_TOAST_ID = 0x2FFFFFDA;       // XSOverlay floating noti
 static std::atomic<bool> g_overlayEnabled{true};
 static std::atomic<bool> g_overlayWatchEnabled{true};
 static std::atomic<int> g_overlayWatchHand{0};        // 0 = left wrist, 1 = right wrist
-static std::atomic<int> g_overlayShortcut{0};         // 0 = menu2x, 1 = y2x, 2 = watchOnly
+static std::atomic<int> g_overlayShortcut{OverlayShortcut::Y};
 static std::atomic<float> g_overlayOpacity{1.0f};     // 0.5 .. 1.0 global in-game window opacity
 static std::atomic<float> g_overlayDefaultCurve{0.32f};
 static std::atomic<bool> g_overlayEditMode{false};
@@ -2100,7 +2104,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_questvrbridge_client_VrActivity_nativeSetOverlayConfig(JNIEnv *, jclass, jboolean enabled, jint watchHand, jint shortcut, jfloat opacity, jfloat defaultCurve) {
     g_overlayEnabled = enabled;
     g_overlayWatchHand = watchHand == 1 ? 1 : 0;
-    g_overlayShortcut = std::max(0, std::min(2, (int)shortcut));
+    g_overlayShortcut = std::max(0, std::min(3, (int)shortcut));
     g_overlayOpacity = std::max(0.5f, std::min(1.0f, (float)opacity));
     g_overlayDefaultCurve = std::max(0.0f, std::min(1.0f, (float)defaultCurve));
 }
@@ -2732,6 +2736,7 @@ struct App {
         int tick = 0;
         int tickX = 0;
     } hp[2];
+    OverlayShortcut shortcut;
     int lastHover = -1;   // panel que recibió el último "hover" (para avisarle cuando el puntero se va)
     // 3D: imagen de cada ojo armada desde la TV + la profundidad
     // Teletransporte (joystick derecho hacia abajo)
@@ -4133,6 +4138,9 @@ static void realHandsTrack(App &app, XrTime t) {
             }
         }
         g_ctlInUse[s] = ctlWins;
+        // Reuse this frame's pose. Inferred controller positions can jump on reacquisition.
+        g_dragTracked[s] = ctlWins && (g.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
+        if (g_dragTracked[s]) g_dragHand[s] = {g.pose.position.x, g.pose.position.y, g.pose.position.z};
 
         if (handTracked && !ctlWins) {
             H.active = true;
@@ -4882,72 +4890,30 @@ static void latchFrame(App &app) {
     app.frameSeq++;
 }
 
-static void updateSpaceDrag(App &app, XrTime t) {
-    static bool dragging = false;
-    static int dragH = -1;
-    static float anchorHand[3] = {0, 0, 0};
-    static float startOff[3] = {0, 0, 0};
-    static double pressAt = 0, lastTapAt = 0;
-    static float maxMoved = 0;
+static bool spaceDragUsesX() { return g_drag.usesX(); }
 
+static void updateSpaceDrag(App &app, bool validHead) {
     const int mode = g_spaceDragMode.load();
-    if (g_spaceDragReset.exchange(false) || mode == 0) {
-        g_dragOff[0] = g_dragOff[1] = g_dragOff[2] = 0.f;
-        dragging = false; dragH = -1; lastTapAt = 0;
-        if (mode == 0) return;
+    const bool reset = g_spaceDragReset.exchange(false);
+    const int h = SpaceDrag::hand(mode);
+    const bool focused = app.state == XR_SESSION_STATE_FOCUSED;
+    bool down = false;
+    float squeeze = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto &mask = g_drag.capture[i];
+        const bool chord = mode >= 3 && i == h;
+        if (!focused || !g_ctlInUse[i] || (!chord && !mask.face && !mask.grip)) continue;
+        const bool face = getBool(app, app.aA, i);
+        const float grip = getFloat(app, app.aSqueeze, i);
+        mask.release(face, grip);
+        if (i == h) { down = face; squeeze = grip; }
     }
-    const int h = mode - 1;   // 0 = izquierdo, 1 = derecho
-    const bool inGame = g_inGameNow && !g_gameMenu.load() && !g_gameHidden.load() && !g_vigia.load() && !g_overlayFocus[h].load();
-    const bool bothSticks = getBool(app, app.aStickClick, 0) && getBool(app, app.aStickClick, 1);
-    const bool down = inGame && !bothSticks && getBool(app, app.aStickClick, h);
-
-    if (down) {
-        XrSpaceLocation g{XR_TYPE_SPACE_LOCATION};
-        xrLocateSpace(app.gripSpace[h], app.space, t, &g);
-        if ((g.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0) {
-            const float hx = g.pose.position.x, hy = g.pose.position.y, hz = g.pose.position.z;
-            if (!dragging || dragH != h) {
-                dragging = true;
-                dragH = h;
-                anchorHand[0] = hx; anchorHand[1] = hy; anchorHand[2] = hz;
-                startOff[0] = g_dragOff[0]; startOff[1] = g_dragOff[1]; startOff[2] = g_dragOff[2];
-                pressAt = nowMs();
-                maxMoved = 0.f;
-            } else {
-                const float dx = hx - anchorHand[0];
-                const float dy = hy - anchorHand[1];
-                const float dz = hz - anchorHand[2];
-                const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-                if (dist > maxMoved) maxMoved = dist;
-                auto clamp50 = [](float v) { return std::max(-50.f, std::min(50.f, v)); };
-                g_dragOff[0] = clamp50(startOff[0] - dx);
-                g_dragOff[1] = clamp50(startOff[1] - dy);
-                g_dragOff[2] = clamp50(startOff[2] - dz);
-            }
-        }
-    } else if (dragging) {
-        dragging = false;
-        dragH = -1;
-        const double now = nowMs();
-        if (!bothSticks && now - pressAt < 280.0 && maxMoved < 0.04f) {
-            if (lastTapAt > 0 && now - lastTapAt < 400.0) {
-                g_dragOff[0] = g_dragOff[1] = g_dragOff[2] = 0.f;
-                lastTapAt = 0;
-                XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO};
-                hi.action = app.aHaptic;
-                hi.subactionPath = app.hand[h];
-                XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION};
-                v.duration = 40 * 1000000LL;
-                v.frequency = XR_FREQUENCY_UNSPECIFIED;
-                v.amplitude = 0.45f;
-                xrApplyHapticFeedback(app.session, &hi, (const XrHapticBaseHeader *)&v);
-            } else {
-                lastTapAt = now;
-            }
-        } else {
-            lastTapAt = 0;
-        }
-    }
+    // sticksSince is set by the two-stick emergency exit earlier in this frame.
+    const bool available = h >= 0 && focused && validHead && g_dragTracked[h] && app.sticksSince == 0 &&
+                           g_inGameNow && !g_gameMenu && !g_gameHidden && !g_vigia && !g_overlayFocus[h];
+    if (available && mode <= 2) down = getBool(app, app.aStickClick, h);
+    if (g_drag.update(mode, reset, available, down, squeeze, h >= 0 ? g_dragHand[h] : SpaceDrag::Position{}, nowMs()))
+        uiPulse(h, 0.45f, 40);
 }
 
 static void sendPose(App &app, const XrView views[2], XrTime t) {
@@ -4968,6 +4934,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
     s += head;
     // Modo Centinela: todo pasa al marco del juego (mirando hacia adelante, en el centro)
     const bool vg = g_vigia.load();
+    const auto &g_dragOff = g_drag.offset;
     const bool hasDrag = !vg && (g_dragOff[0] != 0.f || g_dragOff[1] != 0.f || g_dragOff[2] != 0.f);
     XrView vv[2] = {views[0], views[1]};
     if (vg) { vigiaXf(vv[0].pose); vigiaXf(vv[1].pose); views = vv; }
@@ -5037,7 +5004,7 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
                 add(!blk && (V.trig > 0.1f || H.gCurlIdx > 0.45f));
                 add(!blk && (V.joy || H.gThumbNear));
                 add(!blk && V.a); add(!blk && V.b);
-                add(h == 0 ? (float)V.menu : 0.f);
+                add(!blk && h == 0 ? (float)V.menu : 0.f);
             } else {
                 // Pure XR_EXT_hand_tracking mode: no fake controller-button emulation
                 for (int k = 0; k < 12; k++) add(0.f);
@@ -5132,14 +5099,15 @@ static void sendPose(App &app, const XrView views[2], XrTime t) {
         }
         // con el menú del juego abierto o apuntando a un panel de escritorio, el juego no recibe los botones de esa mano
         const bool blk = g_gameMenu.load() || g_gameHidden.load() || g_overlayFocus[h].load();
-        const int dragHand = g_spaceDragMode.load() - 1;
+        const auto &mask = g_drag.capture[h];
         XrVector2f st = blk ? XrVector2f{0, 0} : getVec2(app, app.aStick, h);
-        add(blk ? 0.f : getFloat(app, app.aTrigger, h)); add(blk ? 0.f : getFloat(app, app.aSqueeze, h));
+        add(blk ? 0.f : getFloat(app, app.aTrigger, h)); add(blk || mask.grip ? 0.f : getFloat(app, app.aSqueeze, h));
         add(st.x); add(st.y);
-        add(!blk && h != dragHand && getBool(app, app.aStickClick, h)); add(!blk && getBool(app, app.aA, h)); add(!blk && getBool(app, app.aB, h));
+        add(!blk && g_drag.mode != h + 1 && getBool(app, app.aStickClick, h));
+        add(!blk && !mask.face && getBool(app, app.aA, h)); add(!blk && getBool(app, app.aB, h));
         add(!blk && getBool(app, app.aTrigTouch, h)); add(!blk && getBool(app, app.aStickTouch, h));
-        add(!blk && getBool(app, app.aATouch, h)); add(!blk && getBool(app, app.aBTouch, h));
-        add(h == 0 ? getBool(app, app.aMenu, h) : 0.f);
+        add(!blk && !mask.face && getBool(app, app.aATouch, h)); add(!blk && getBool(app, app.aBTouch, h));
+        add(!blk && h == 0 ? getBool(app, app.aMenu, h) : 0.f);
     }
     s += ']';
     s += hj;
@@ -8528,7 +8496,6 @@ static void palmMenuUpdate(App &app, XrTime time, const XrView &head) {
 
 /// Desktop Overlay Wristwatch 6DoF attachment + gaze auto-fade + picker docking + workspace recenter
 static void updateOverlayWatch(App &app, XrTime time, const XrView &head) {
-    for (int k = 0; k < 3; k++) { g_overlayHeadPos[k] = app.headPos[k]; g_overlayHeadFwd[k] = app.headFwd[k]; }
     static double lastT = 0;
     static double holdUntil = 0;
     double now = nowMs();
@@ -8536,6 +8503,7 @@ static void updateOverlayWatch(App &app, XrTime time, const XrView &head) {
     lastT = now;
 
     std::lock_guard<std::mutex> lk(g_uiLock);
+    for (int k = 0; k < 3; k++) { g_overlayHeadPos[k] = app.headPos[k]; g_overlayHeadFwd[k] = app.headFwd[k]; }
     // Handle workspace recenter request (preserving relative spacing when possible)
     if (g_overlayRecenterReq.exchange(false)) {
         float fx = app.headFwd[0], fz = app.headFwd[2];
@@ -8727,7 +8695,7 @@ static bool hasInGameOverlayPanel() {
     std::lock_guard<std::mutex> lk(g_uiLock);
     for (UiPanel *p : g_ui) {
         if (p->dead || p->hidden || !p->ready || !p->placed || p->hud) continue;
-        if (!panelInGame(p)) continue;
+        if (p->id == OVERLAY_TOAST_ID || !panelInGame(p) || !panelShown(p)) continue;
         if (p->id == OVERLAY_WATCH_ID && p->alpha < 0.08f) continue;
         return true;
     }
@@ -8761,9 +8729,15 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         r.hand = h; r.pose = a.pose;
         App::HandPtr &hp = app.hp[h];
         float trigV = byHand ? g_rh.h[h].pinch : getFloat(app, app.aTrigger, h);
-        float gripV = byHand ? 0.f : getFloat(app, app.aSqueeze, h);
-        bool aDown = byHand ? false : getBool(app, app.aA, h);
+        float gripV = byHand || g_drag.capture[h].grip ? 0.f : getFloat(app, app.aSqueeze, h);
+        bool aDown = !byHand && !g_drag.capture[h].face && getBool(app, app.aA, h);
         bool bDown = byHand ? false : getBool(app, app.aB, h);
+        auto &shortcut = app.shortcut;
+        const bool secondaryShortcut = h == 0 && (shortcut.binding == OverlayShortcut::X || shortcut.binding == OverlayShortcut::Y);
+        if (secondaryShortcut && !shortcut.held(nowMs())) {
+            if (shortcut.binding == OverlayShortcut::X) aDown = false;
+            else bDown = false;
+        }
         r.trig = trigV;
         r.squeeze = gripV;
         r.trigTouch = getBool(app, app.aTrigTouch, h);
@@ -8795,7 +8769,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         if (hp.grab >= 0) {
             UiPanel *g = nullptr;
             for (UiPanel *p : g_ui) if (p->id == hp.grab && !p->dead) g = p;
-            bool stopGrab = !g || (hp.grabByGrip ? gripReleased : released);
+            bool stopGrab = !g || !panelShown(g) || (hp.grabByGrip ? gripReleased : released);
             if (stopGrab) {
                 // Watch wrist-swap when released after dragging in Edit Mode
                 if (g && g->id == OVERLAY_WATCH_ID && g_overlayEditMode.load()) {
@@ -8918,6 +8892,9 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
 
         if (active < 0 && (hp.down >= 0 || hitKind[h] == 1)) active = h;
         // Clic / arrastre / soltar (Trigger = Left, A/X = Right, B/Y = Middle)
+        if (secondaryShortcut && shortcut.tapped && hp.down < 0 && hitKind[h] == 1) {
+            shortcut.pending = {hitPanel[h], shortcut.binding == OverlayShortcut::X ? 11 : 21, hu[h], hv[h]};
+        }
         if (hp.down >= 0) {
             UiPanel *d = nullptr;
             for (UiPanel *p : g_ui) if (p->id == hp.down) d = p;
@@ -8925,7 +8902,7 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
             if (d) hitUi(d, r.o, r.d, t, u, v);
             if (!d || !d->parent) { u = std::min(1.f, std::max(0.f, u)); v = std::min(1.f, std::max(0.f, v)); }
             else { u = std::min(6.f, std::max(-5.f, u)); v = std::min(6.f, std::max(-5.f, v)); }
-            bool btnUp = (hp.downBtn == 0 && released) || (hp.downBtn == 1 && aReleased) || (hp.downBtn == 2 && bReleased) || !d;
+            bool btnUp = (hp.downBtn == 0 && released) || (hp.downBtn == 1 && aReleased) || (hp.downBtn == 2 && bReleased) || !d || !panelShown(d);
             if (hp.downBtn > 0) r.laserMode = 1;
             int actMove = hp.downBtn == 1 ? 12 : (hp.downBtn == 2 ? 22 : 2);
             int actUp   = hp.downBtn == 1 ? 13 : (hp.downBtn == 2 ? 23 : 3);
@@ -8980,7 +8957,8 @@ static int uiInput(App &app, XrTime time, const XrView &head, Ray rays[2], std::
         if (p->dead || p->hidden || !p->ready || !p->placed || p->parent || p->hud || (p->tv && fixedScreenEnv())) continue;
         if (p->id == WRIST_MENU_ID && g_wristFollow) continue;
         if (p->id == OVERLAY_WATCH_ID) continue;
-        if (g_inGameNow && (!p->inGame || p->id == GAME_MENU_ID)) continue;
+        if (g_inGameNow && (!p->inGame || p->id == GAME_MENU_ID || p->id == OVERLAY_TOAST_ID ||
+                            !panelShown(p) || (p->locked && !g_overlayEditMode))) continue;
         if (hiddenByLoading(p) || p->id == LOADING_ID) continue;   // (la pantalla de carga no se mueve)
         Bar b;
         const float ex[3] = {1, 0, 0}, ey[3] = {0, 1, 0};
@@ -10196,7 +10174,7 @@ static void renderFrame(App &app) {
         app.headFwd[0] = -hm[6]; app.headFwd[1] = -hm[7]; app.headFwd[2] = -hm[8];
     }
     realHandsTrack(app, fs.predictedDisplayTime);
-    updateSpaceDrag(app, fs.predictedDisplayTime);
+    updateSpaceDrag(app, valid);
     if (g_vigia) {   // Modo Centinela: el juego recibe la cabeza virtual (el visor está apoyado)
         XrView fv[2];
         g_vg.headTracked = (vs.viewStateFlags & XR_VIEW_STATE_POSITION_TRACKED_BIT) != 0;
@@ -10226,15 +10204,11 @@ static void renderFrame(App &app) {
         sendLog(showVideo ? "Juego VR: la sala se apaga (menú del juego: mantener el botón de menú izquierdo)" : "Juego VR cerrado: vuelve la sala");
     }
     // Menú del juego: mantener apretado el botón de menú izquierdo (> 550 ms).
-    // Desktop Overlay Show/Hide + Recenter shortcut: doble toque rápido en Menú izquierdo (o Y izquierdo según ajuste)
+    // A long Menu hold always belongs to VRmin, regardless of Layout binding.
     {
         static double since = 0;
         static bool armed = true;
-        static bool prevMb = false;
-        static double lastMenuTapAt = 0;
-        static bool prevY = false;
-        static double ySince = 0;
-        static double lastYTapAt = 0;
+        auto &shortcut = app.shortcut;
         double tn = nowMs();
         // (con las manos: el gesto que tenga «Menú» en el perfil de la sala o del juego)
         bool mb = getBool(app, app.aMenu, 0) ||
@@ -10243,7 +10217,6 @@ static void renderFrame(App &app) {
             if (since == 0) since = tn;
             else if (armed && tn - since > 550) {
                 armed = false;
-                lastMenuTapAt = 0;
                 if (g_vigia) g_vigiaCalReq = true;   // Modo Centinela: el botón de menú izquierdo calibra
                 else if (showVideo) { g_gameMenu = !g_gameMenu; javaBool(g_jGameMenu, g_gameMenu); }
                 else if (!g_inputLock && !g_loadingNow) {
@@ -10259,31 +10232,33 @@ static void renderFrame(App &app) {
                 }
             }
         } else {
-            if (prevMb && armed && showVideo && g_overlayEnabled.load() && g_overlayShortcut.load() == 0 && since > 0 && tn - since < 360) {
-                if (lastMenuTapAt > 0 && tn - lastMenuTapAt < 450) {
-                    lastMenuTapAt = 0;
-                    javaOverlayToggle();
-                } else {
-                    lastMenuTapAt = tn;
-                }
-            }
             since = 0; armed = true;
         }
-        prevMb = mb;
-
-        // Optional Double-Tap Left Y shortcut (when shortcut == 1)
-        bool yBtn = showVideo && g_overlayEnabled.load() && g_overlayShortcut.load() == 1 && getBool(app, app.aB, 0);
-        if (yBtn && !prevY) ySince = tn;
-        else if (!yBtn && prevY && ySince > 0 && tn - ySince < 340) {
-            if (lastYTapAt > 0 && tn - lastYTapAt < 450) {
-                lastYTapAt = 0;
-                javaOverlayToggle();
-            } else {
-                lastYTapAt = tn;
+        int binding = g_overlayShortcut.load();
+        if (!showVideo || !valid || !g_overlayEnabled || g_gameMenu || g_vigia || !armed ||
+            app.state != XR_SESSION_STATE_FOCUSED ||
+            (binding != OverlayShortcut::Menu && (!g_ctlInUse[0] || mb)) ||
+            (binding == OverlayShortcut::X && spaceDragUsesX()))
+            binding = OverlayShortcut::WatchOnly;
+        bool down = binding == OverlayShortcut::Menu ? mb :
+                    binding == OverlayShortcut::Y ? getBool(app, app.aB, 0) :
+                    binding == OverlayShortcut::X && getBool(app, app.aA, 0);
+        if (binding == shortcut.binding) {
+            auto click = shortcut.takeClick(tn);
+            if (click.id >= 0) {
+                std::lock_guard<std::mutex> lk(g_uiLock);
+                for (UiPanel *p : g_ui) if (p->id == click.id && !p->dead && p->closeAt == 0 &&
+                        panelShown(p) && (!p->locked || g_overlayEditMode)) {
+                    javaPointer(click.id, click.action, click.u, click.v, 0);
+                    javaPointer(click.id, click.action + 2, click.u, click.v, 0);
+                    break;
+                }
             }
         }
-        if (!yBtn) ySince = 0;
-        prevY = yBtn;
+        if (shortcut.update(binding, down, tn)) {
+            uiPulse(0, 0.32f, 22);
+            javaOverlayToggle();
+        }
     }
     // Generación de cuadros: la Mac hace dibujar al juego la mitad de cuadros; acá se inventan los intermedios
     // (solo el modo «mitad» le pide a la Mac que el juego dibuje la mitad de cuadros)
@@ -10787,7 +10762,10 @@ static void renderFrame(App &app) {
     }
     XrCompositionLayerProjection over{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     XrCompositionLayerProjectionView ov[2];
-    const bool overlayUiActive = g_inGameNow && valid && (g_gameMenu || (g_overlayEnabled.load() && hasInGameOverlayPanel()));
+    // Process the final pointer-up even when the last window was just hidden.
+    const bool interacting = app.hp[0].down >= 0 || app.hp[1].down >= 0 || app.hp[0].grab >= 0 || app.hp[1].grab >= 0;
+    const bool overlayUiActive = g_inGameNow && valid &&
+        (g_gameMenu || interacting || (g_overlayEnabled.load() && hasInGameOverlayPanel()));
     const bool overlayGame = g_inGameNow && valid && (overlayUiActive || (g_gameHands && g_camMode));
     if (!overlayUiActive && g_inGameNow) { g_overlayFocus[0] = false; g_overlayFocus[1] = false; }
     if (((showUi && nq + ncyl > 0 && valid) || overlayGame) && app.overlay[0].handle && app.overlay[1].handle) {

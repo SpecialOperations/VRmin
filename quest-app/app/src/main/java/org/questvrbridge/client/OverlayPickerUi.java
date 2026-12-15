@@ -48,6 +48,7 @@ final class OverlayPickerUi implements Link.Listener {
     interface Host {
         void closePicker();
         boolean isEditMode();
+        String shortcut();
         void setEditMode(boolean on);
         int activeSet();
         void selectSet(int idx);
@@ -92,6 +93,19 @@ final class OverlayPickerUi implements Link.Listener {
     private final TextView titleTv, doneBtn;
     private final LinearLayout actionsRow, layoutsRow, list;
     private String lastSig = "";
+    private int confirmClearSet = -1;
+    private final Runnable cancelClear = () -> { confirmClearSet = -1; render(true); };
+
+    private void confirmClear() {
+        root.removeCallbacks(cancelClear);
+        if (confirmClearSet == host.activeSet()) {
+            confirmClearSet = -1;
+            host.clearActiveLayout();
+        } else {
+            confirmClearSet = host.activeSet();
+            root.postDelayed(cancelClear, 3000);
+        }
+    }
 
     OverlayPickerUi(Context c, Host h) {
         ctx = c;
@@ -170,7 +184,7 @@ final class OverlayPickerUi implements Link.Listener {
         render(true);
     }
 
-    void stop() { Link.I.removeListener(this); }
+    void stop() { root.removeCallbacks(cancelClear); Link.I.removeListener(this); }
 
     @Override public void onState(JSONObject o) { root.post(() -> render(false)); }
     @Override public void onConnection(boolean connected, String name) { root.post(() -> render(true)); }
@@ -190,7 +204,7 @@ final class OverlayPickerUi implements Link.Listener {
     private TextView actionChip(String label, float weight, int bgCol, int tc, Runnable act) {
         TextView b = Ui.label(ctx, label, 13, tc, true);
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
+        b.setMaxLines(1);
         b.setBackground(Ui.hoverable(ctx, bgCol, 9, false));
         b.setClickable(true);
         b.setOnClickListener(v -> { act.run(); render(true); });
@@ -215,7 +229,7 @@ final class OverlayPickerUi implements Link.Listener {
     private TextView miniPill(String label, float weight, int bgCol, int tc, Runnable act) {
         TextView b = Ui.label(ctx, label, 11, tc, true);
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
+        b.setMaxLines(1);
         b.setBackground(Ui.hoverable(ctx, bgCol, 7, false));
         b.setClickable(true);
         b.setOnClickListener(v -> { act.run(); render(true); });
@@ -285,7 +299,7 @@ final class OverlayPickerUi implements Link.Listener {
         sub.addView(miniPill("−", 0.50f, COL_TILE, Color.WHITE, () -> host.adjustOpacity(ov.id, -10)));
         TextView opTv = Ui.label(ctx, ov.opacityPct + "%", 11, COL_MUTED, true);
         opTv.setGravity(Gravity.CENTER);
-        opTv.setSingleLine(true);
+        opTv.setMaxLines(1);
         sub.addView(opTv, new LinearLayout.LayoutParams(0, dp(ctx, 28), 0.72f));
         sub.addView(miniPill("+", 0.50f, COL_TILE, Color.WHITE, () -> host.adjustOpacity(ov.id, 10)));
         int fpsColor = ov.fps >= 60 ? COL_GREEN : (ov.fps <= 15 ? COL_AMBER : Color.WHITE);
@@ -335,42 +349,17 @@ final class OverlayPickerUi implements Link.Listener {
 
     void render(boolean force) {
         boolean layoutOn = host.isEditMode();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(COL_BG);
-        bg.setCornerRadius(dp(ctx, 14));
-        bg.setStroke(dp(ctx, layoutOn ? 2 : 1), layoutOn ? COL_BORDER_LM : COL_BORDER);
-        card.setBackground(bg);
-
-        titleTv.setText(layoutOn ? "● Layout Mode" : "Overlays & Windows");
-        titleTv.setTextColor(layoutOn ? COL_AMBER : Color.WHITE);
-        doneBtn.setText(layoutOn ? "Done" : "✕");
-        doneBtn.setBackground(Ui.hoverable(ctx, layoutOn ? COL_AMBER : COL_TILE, 8, false));
-        doneBtn.setTextColor(layoutOn ? COL_DARK : Color.WHITE);
-
-        // Quick Actions Row
-        actionsRow.removeAllViews();
-        boolean deskOn = host.isDesktopOpen();
-        actionsRow.addView(actionChip(deskOn ? "✓ Screen" : "+ Screen", 1.25f, deskOn ? COL_CYAN : COL_TILE, deskOn ? COL_DARK : Color.WHITE, host::toggleDesktop));
-        actionsRow.addView(actionChip("◎ Center", 1.1f, COL_TILE, Color.WHITE, host::recenterWorkspace));
-        boolean kbOn = host.isKeyboardOpen();
-        actionsRow.addView(actionChip("⌨ Keys", 1.0f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK : Color.WHITE, host::toggleKeyboard));
-        actionsRow.addView(actionChip("Clear", 0.9f, Color.argb(46, 239, 68, 68), COL_RED, host::clearActiveLayout));
-
-        // Layout Presets Row
-        layoutsRow.removeAllViews();
         int curSet = host.activeSet();
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            boolean active = (curSet == i);
-            layoutsRow.addView(actionChip("Layout " + (i + 1), 1f, active ? COL_CYAN : Color.TRANSPARENT, active ? COL_DARK : COL_MUTED, () -> host.selectSet(idx)));
-        }
-
+        if (curSet != confirmClearSet) confirmClearSet = -1;
+        boolean deskOn = host.isDesktopOpen();
+        boolean kbOn = host.isKeyboardOpen();
         List<OpenOverlay> openList = host.openOverlays();
         JSONObject st = Link.I.state();
         StringBuilder sig = new StringBuilder();
+        sig.append(host.shortcut()).append(kbOn).append(deskOn);
         sig.append(layoutOn).append("|").append(curSet).append("|");
         for (OpenOverlay ov : openList) {
-            sig.append(ov.id).append(":").append(ov.pinned).append(":").append(ov.locked)
+            sig.append(ov.name).append(":").append(ov.id).append(":").append(ov.pinned).append(":").append(ov.locked)
                .append(":").append(ov.opacityPct).append(":").append(ov.fps).append(":").append(ov.anchorMode).append(";");
         }
         if (st != null) {
@@ -392,7 +381,36 @@ final class OverlayPickerUi implements Link.Listener {
         if (!force && s.equals(lastSig)) return;
         lastSig = s;
 
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(COL_BG);
+        bg.setCornerRadius(dp(ctx, 14));
+        bg.setStroke(dp(ctx, layoutOn ? 2 : 1), layoutOn ? COL_BORDER_LM : COL_BORDER);
+        card.setBackground(bg);
+
+        titleTv.setText(layoutOn ? ("watchOnly".equals(host.shortcut()) ? I18n.t("Modo de diseño")
+                : "Layout · " + OverlayControls.shortcutHint(host.shortcut())) : "Overlays & Windows");
+        titleTv.setTextColor(layoutOn ? COL_AMBER : Color.WHITE);
+        doneBtn.setText(layoutOn ? I18n.t("Listo") : "✕");
+        doneBtn.setBackground(Ui.hoverable(ctx, layoutOn ? COL_AMBER : COL_TILE, 8, false));
+        doneBtn.setTextColor(layoutOn ? COL_DARK : Color.WHITE);
+
+        // Quick Actions Row
+        actionsRow.removeAllViews();
+        actionsRow.addView(actionChip(deskOn ? "✓ Screen" : "+ Screen", 1.25f, deskOn ? COL_CYAN : COL_TILE, deskOn ? COL_DARK : Color.WHITE, host::toggleDesktop));
+        actionsRow.addView(actionChip("◎ Center", 1.1f, COL_TILE, Color.WHITE, host::recenterWorkspace));
+        actionsRow.addView(actionChip("⌨ Keys", 1.0f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK : Color.WHITE, host::toggleKeyboard));
+        actionsRow.addView(actionChip(confirmClearSet == curSet ? "Clear all?" : "Clear", 0.9f, Color.argb(46, 239, 68, 68), COL_RED, this::confirmClear));
+
+        // Layout Presets Row
+        layoutsRow.removeAllViews();
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            boolean active = (curSet == i);
+            layoutsRow.addView(actionChip("Layout " + (i + 1), 1f, active ? COL_CYAN : Color.TRANSPARENT, active ? COL_DARK : COL_MUTED, () -> host.selectSet(idx)));
+        }
+
         list.removeAllViews();
+        list.addView(Ui.label(ctx, I18n.t("Fijá una ventana para que siga visible al salir."), 13, COL_MUTED, false));
 
         if (!openList.isEmpty()) {
             addHeader("ACTIVE OVERLAYS  (PIN · LOCK · ANCHOR · OPACITY · FPS)");
