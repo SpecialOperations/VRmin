@@ -436,9 +436,9 @@ final class MenuUi implements Link.Listener {
         LinearLayout.LayoutParams vrlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vrlp.bottomMargin = dp(ctx, 8);
         side.addView(vr, vrlp);
-        TextView quitApp = Ui.pill(ctx, I18n.t("Cerrar VRmin"));
+        TextView quitApp = Ui.pill(ctx, I18n.t("Cerrar Obelisk VR"));
         // (sin ícono: con un ícono a la izquierda y el botón a todo lo ancho, el texto queda corrido a la derecha)
-        quitApp.setOnClickListener(v -> Tutorials.confirm(rootView, I18n.t("¿Cerrar VRmin?"),
+        quitApp.setOnClickListener(v -> Tutorials.confirm(rootView, I18n.t("¿Cerrar Obelisk VR?"),
                 I18n.t("La app se cierra del todo. Si hay un juego abierto en la Mac, sigue abierto."), I18n.t("Cerrar"), host::quitApp));
         LinearLayout.LayoutParams qalp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qalp.bottomMargin = dp(ctx, 8);
@@ -1568,9 +1568,9 @@ final class MenuUi implements Link.Listener {
             if (online) {
                 boolean micDriver = st.optBoolean("micDriver", false);
                 boolean micOn = st.optBoolean("remoteMic", true);
-                toggle(content, null, I18n.t("Micrófono del visor (VRmin Mic)"),
+                toggle(content, null, I18n.t("Micrófono del visor (Obelisk VR Mic)"),
                         micDriver ? I18n.t("Usa el micrófono del Quest en los juegos VR y restaura el de la Mac al salir.")
-                                  : I18n.t("Instalá el driver VRmin Mic en Obelisk FX › VR para usar el micrófono del visor."),
+                                  : I18n.t("Instalá el driver Obelisk VR Mic en Obelisk FX › VR para usar el micrófono del visor."),
                         micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
             }
             option(content, I18n.t("Audio de escritorio Mac en VR"),
@@ -1600,9 +1600,7 @@ final class MenuUi implements Link.Listener {
             navRow("games", "gamepad", I18n.t("Juegos VR"), online ? I18n.t("Calidad y rendimiento, para todos o para cada juego") : I18n.t("Con la Mac conectada"));
             navRow("desk", "display", I18n.t("Escritorio y ventanas"), prefs().getInt("deskMaxW", 2560) + " px · " + prefs().getInt("deskFps", 60) + " fps");
             navRow("advanced", "sliders", I18n.t("Avanzado"), I18n.t("Generación de cuadros, transporte y latencia"));
-            String hostLabel = (online && st.optBoolean("obelisk"))
-                    ? "Obelisk VR (based on VRmin " + version() + " by thevermin) · Obelisk FX"
-                    : I18n.t("VRmin ") + version() + I18n.t(" · Obelisk FX");
+            String hostLabel = "Obelisk VR " + version() + " (based on VRmin by thevermin) · Obelisk FX";
             TextView about = Ui.label(ctx, hostLabel, 13, Ui.TEXT3, false);
             about.setPadding(dp(ctx, 6), dp(ctx, 26), 0, 0);
             content.addView(about);
@@ -1692,7 +1690,7 @@ final class MenuUi implements Link.Listener {
                 break;
             }
             case "lang":
-                pageHeader(I18n.english() ? "Language" : "Idioma", I18n.t("El idioma de VRmin. Algunas ventanas cambian al volver a abrirlas."));
+                pageHeader(I18n.english() ? "Language" : "Idioma", I18n.t("El idioma de Obelisk VR. Algunas ventanas cambian al volver a abrirlas."));
                 choice(content, null, null, new String[]{"English", "Español"}, I18n.english() ? 0 : 1, i -> {
                     I18n.setLang(i == 0 ? "en" : "es");
                     if (vrButton != null) vrButton.setText(I18n.t("Entrar en VR"));
@@ -1806,13 +1804,13 @@ final class MenuUi implements Link.Listener {
 
             case "hands":
                 pageHeader(I18n.t("Manos"), I18n.t("Cómo se ven tus manos y tus controles en la sala."));
-                toggle(content, null, I18n.t("Seguimiento de manos"), I18n.t("Apagado, VRmin usa solo los controles: no sigue tus manos, ni sus gestos, ni el menú en la mano."),
+                toggle(content, null, I18n.t("Seguimiento de manos"), I18n.t("Apagado, Obelisk VR usa solo los controles: no sigue tus manos, ni sus gestos, ni el menú en la mano."),
                         prefs().getBoolean("handTracking", true), on -> { prefs().edit().putBoolean("handTracking", on).apply(); host.setHandTracking(on); });
                 toggle(content, null, I18n.t("Ver tus manos reales"), I18n.t("Con los controles se ven los controles; sin controles, tus manos (nunca las dos cosas a la vez)"),
                         prefs().getBoolean("realHands", true), on -> { prefs().edit().putBoolean("realHands", on).apply(); host.setRealHands(on); });
                 noteMore(content, I18n.t("Puede bajar un poco el rendimiento."), I18n.t("Ver tus manos reales"),
                         I18n.t("Ver tus manos reales puede bajar un poco el rendimiento. Si notás tirones, apagalo.") + "\n\n"
-                                + I18n.t("Para que el borde de tus manos se vea suave, VRmin usa las cámaras del visor (te pide permiso una vez). Sin ese permiso se ven con el borde marcado."));
+                                + I18n.t("Para que el borde de tus manos se vea suave, Obelisk VR usa las cámaras del visor (te pide permiso una vez). Sin ese permiso se ven con el borde marcado."));
                 block(content).addView(slider(I18n.t("Color de las manos"), "handSat", 50, p -> host.setHandColor(p / 50f * 0.8f)));
                 block(content).addView(slider(I18n.t("Suavidad del borde"), "edgeSoft", 60, p -> host.setEdgeSoft(p / 100f)));
                 toggle(content, null, I18n.t("Abrir el menú mirando la mano"), I18n.t("Mirá el borde de la mano, del lado del meñique, durante un momento"),

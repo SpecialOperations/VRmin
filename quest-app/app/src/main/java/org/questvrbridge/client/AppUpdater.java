@@ -21,11 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Handles remote Wi-Fi self-updates triggered from Obelisk FX on Mac.
- * - Rooted headsets: silently installs via `su -c pm install -r -g` and relaunches VRmin.
+ * - Rooted headsets: silently installs via `su -c pm install -r -g` and relaunches Obelisk VR.
  * - Stock headsets: launches Horizon OS's native package installer prompt via ApkUpdateProvider.
  */
 final class AppUpdater {
-    private static final String TAG = "VRminUpdater";
+    private static final String TAG = "ObeliskVRUpdater";
     private static final String PREF_LAST_REV = "remoteUpdateRev";
     private static final AtomicBoolean busy = new AtomicBoolean(false);
     private static volatile int lastHandledRev = -1;
@@ -80,7 +80,7 @@ final class AppUpdater {
 
         if (!busy.compareAndSet(false, true)) return;
         final Context appCtx = ctx.getApplicationContext();
-        new Thread(() -> runUpdate(appCtx, ver, url, allowRoot), "vrmin-wifi-updater").start();
+        new Thread(() -> runUpdate(appCtx, ver, url, allowRoot), "obelisk-vr-wifi-updater").start();
     }
 
     private static void sendStatus(String state, int pct, String ver, String msg) {
@@ -116,7 +116,7 @@ final class AppUpdater {
                         Uri.parse("package:" + ctx.getPackageName()));
                 perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(perm);
-                sendStatus("prompted", 100, ver, "Allow installs from VRmin in Quest settings, then retry");
+                sendStatus("prompted", 100, ver, "Allow installs from Obelisk VR in Quest settings, then retry");
                 return;
             }
 
@@ -141,7 +141,7 @@ final class AppUpdater {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15_000);
             conn.setReadTimeout(30_000);
-            conn.setRequestProperty("User-Agent", "VRmin-Obelisk");
+            conn.setRequestProperty("User-Agent", "ObeliskVR");
             int code = conn.getResponseCode();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String loc = conn.getHeaderField("Location");
@@ -192,9 +192,9 @@ final class AppUpdater {
             sendStatus("installing", 100, ver, "root");
             // Stage to /data/local/tmp and install + relaunch via a detached shell so killing our own process finishes cleanly
             String path = apk.getAbsolutePath().replace("'", "'\\''");
-            String cmd = "cp '" + path + "' /data/local/tmp/vrmin-update.apk && "
-                    + "(pm install -r -g /data/local/tmp/vrmin-update.apk && rm -f /data/local/tmp/vrmin-update.apk && "
-                    + "am start -n com.vrmin.app/org.questvrbridge.client.MainActivity) >/dev/null 2>&1 &";
+            String cmd = "cp '" + path + "' /data/local/tmp/obelisk-vr-update.apk && "
+                    + "(pm install -r -g /data/local/tmp/obelisk-vr-update.apk && rm -f /data/local/tmp/obelisk-vr-update.apk && "
+                    + "am start -n com.specialoperations.obeliskvr/org.questvrbridge.client.MainActivity) >/dev/null 2>&1 &";
             Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             return p.waitFor() == 0;
         } catch (Exception ignored) {

@@ -182,8 +182,8 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setTitle("VRmin");
-        setTaskDescription(new android.app.ActivityManager.TaskDescription("VRmin"));
+        setTitle("Obelisk VR");
+        setTaskDescription(new android.app.ActivityManager.TaskDescription("Obelisk VR"));
         I18n.init(this);
         OverlayControls.migrate(getSharedPreferences("qvb", MODE_PRIVATE));
         Link.I.setContext(this);
@@ -1380,7 +1380,7 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
         DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         Panel p = new Panel();
         p.w = w; p.h = h;
-        p.vd = dm.createVirtualDisplay("vrmin-" + id, w, h, Math.round(160 * DENSITY), s, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        p.vd = dm.createVirtualDisplay("obeliskvr-" + id, w, h, Math.round(160 * DENSITY), s, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
         p.pres = new Presentation(this, p.vd.getDisplay());
         p.pres.getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
         panels.put(id, p);

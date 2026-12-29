@@ -14,8 +14,8 @@ import java.io.FileNotFoundException;
 
 /** Minimal zero-dependency ContentProvider serving the downloaded update APK to Android's package installer. */
 public final class ApkUpdateProvider extends ContentProvider {
-    static final String AUTHORITY = "com.vrmin.app.apkupdate";
-    static final String FILE_NAME = "vrmin-update.apk";
+    static final String AUTHORITY = "com.specialoperations.obeliskvr.apkupdate";
+    static final String FILE_NAME = "obelisk-vr-update.apk";
 
     static Uri contentUri() {
         return Uri.parse("content://" + AUTHORITY + "/" + FILE_NAME);

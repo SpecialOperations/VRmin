@@ -1,28 +1,27 @@
 <div align="center">
 
-<img src="docs/media/title.jpg" alt="VRmin" width="720">
+<img src="docs/media/obelisk-vr-icon.png" alt="Obelisk VR" width="160">
 
-# VRmin
+# Obelisk VR
 
-**Play your SteamVR games on a Mac. Streamed to your Meta Quest.**
+**Meta Quest companion app for [Obelisk FX](https://github.com/SpecialOperations/Obelisk) on Apple Silicon Macs.**
 
-Free and open source · Apple Silicon Mac + Meta Quest + Steam · Windows and Linux PC (beta)
+Based on [VRmin by thevermin](https://github.com/thevermin/vrmin) (GNU GPL v3.0) · Installs side-by-side as `com.specialoperations.obeliskvr`
 
-[**Download**](../../releases/latest) · [How it works](#how-it-works) · [Install](#install) · [FAQ](#faq) · [☕ Support on Ko-fi](https://ko-fi.com/thevermin)
-
-<img src="docs/media/hero.gif" alt="SUPERHOT VR running on a Mac, played on a Quest 3" width="720">
+[**Download APK**](../../releases/latest) · [Desktop overlays & playspace drag](#desktop-overlays-and-playspace-drag) · [Upstream VRmin](https://github.com/thevermin/vrmin)
 
 </div>
 
 > [!IMPORTANT]
-> **Obelisk FX Companion Fork:** This fork ([SpecialOperations/VRmin](https://github.com/SpecialOperations/VRmin)) is based on **VRmin by thevermin** ([github.com/thevermin/vrmin](https://github.com/thevermin/vrmin), GNU GPL v3.0) and pairs directly with **[Obelisk FX](https://github.com/SpecialOperations/Obelisk)** on Apple Silicon Macs (including Easy Anti-Cheat PCVR titles like VRChat via Voile's Linux Engine).
+> **Obelisk VR (Quest Companion for Obelisk FX):** This fork builds the **Obelisk VR** Meta Quest companion app (`com.specialoperations.obeliskvr`), based on **VRmin by thevermin** ([github.com/thevermin/vrmin](https://github.com/thevermin/vrmin), GNU GPL v3.0). It uses its own application ID, launcher name, and icon so it installs side-by-side alongside upstream VRmin (`com.vrmin.app`) and pairs directly with **[Obelisk FX](https://github.com/SpecialOperations/Obelisk)** on Apple Silicon Macs (including Easy Anti-Cheat PCVR titles like VRChat via Voile's Linux Engine).
 >
-> **Additions in this fork (`*-obelisk` releases):**
+> **Additions in Obelisk VR (`*-obelisk` releases):**
+> - **Side-by-Side Application ID & Branding (`com.specialoperations.obeliskvr`):** Distinct package ID, **Obelisk VR** launcher name, and Obelisk VR icon so it coexists cleanly with upstream VRmin (`com.vrmin.app`).
 > - **[Desktop overlays and playspace drag](#desktop-overlays-and-playspace-drag):** XSOverlay-style Layout Mode (double-tap **Y** by default), inner-wrist **Wristwatch**, persistent Layouts 1–3, per-window Pin/Lock/Anchor/Opacity/FPS (`15/30/60`), **Hide all / Restore**, floating **XSOverlay Notifications**, virtual keyboard, and stick-free playspace drag (**Grip + X** / **Grip + A**, plus **L3**/**R3**).
 > - **Low-Latency UDP+FEC+LTR & Live Quest SGSR Upscaling:** Batched `recvmmsg()` zero-copy UDP + Reed-Solomon FEC + LTR streaming over USB-C CDC-NCM and Wi-Fi, Display Lock pacing, and live mid-game Snapdragon SGSR headset upscaling.
 > - **In-Game Mac VR Gameplay Recording:** Start/stop hardware MP4 recordings directly to your Mac from **Quick Settings**, including resolution, FPS, bitrate, camera view, codec, game audio + Quest mic mixing, and an optional live **Performance HUD Overlay**.
 > - **Real Headset Floor & Native VRChat Standing / Seated Play:** Defaults to your real Quest Guardian floor height (`Floor & play height = Real`) so VRChat's Standing and Seated Play modes switch cleanly out of the box, with optional seated height boosts (`1.60–1.90 m`) for games without Seated Play.
-> - **Quest Pro / Quest Headset Microphone Fix:** Captures 48 kHz 16-bit mono `UNPROCESSED` audio in `SHARED` + `PERFORMANCE_MODE_NONE` mode so it coexists cleanly with Horizon OS's `com.oculus.micservice` on Quest Pro's single-slot `record_24` input (zero `AudioFlinger` track invalidation loops), with preset rotation on prolonged digital silence and automatic `VRmin Mic` routing in Obelisk FX.
+> - **Quest Pro / Quest Headset Microphone Fix:** Captures 48 kHz 16-bit mono `UNPROCESSED` audio in `SHARED` + `PERFORMANCE_MODE_NONE` mode so it coexists cleanly with Horizon OS's `com.oculus.micservice` on Quest Pro's single-slot `record_24` input (zero `AudioFlinger` track invalidation loops), with preset rotation on prolonged digital silence and automatic `Obelisk VR Mic` routing in Obelisk FX.
 > - **In-VR Floating Mac Desktop & Locked 90 FPS Fix:** Proper 90 Hz game + 30 fps desktop MediaCodec timestamps and dynamic AVC decoder selection prevent Qualcomm Venus `HW_OVERLOAD`, unlocking simultaneous VR game + multi-window Mac Desktop decoding at locked 90 FPS.
 > - **1:1 Live Settings Sync with Obelisk FX:** Two-column **Quick Settings** and lobby menus synchronized bidirectionally with Obelisk FX (presets, resolution, refresh rate, HEVC/H.264 codec, bitrates up to 500 Mbps, Mac desktop audio routing, Quest mic, recording, frame generation, performance HUD, USB-C cable-only, floor/play height, Playspace Drag, and Desktop Overlay / Wristwatch controls).
 > - **Native 26-Joint Skeletal Hand Tracking (`XR_EXT_hand_tracking`):** Streams all 26 hand joints directly to Obelisk FX / VRChat with per-hand Touch Pro / Touch controller arbitration (set your controllers down to seamlessly switch to bare hands).

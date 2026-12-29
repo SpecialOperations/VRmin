@@ -477,7 +477,7 @@ static void usbSwitchLater() {
             shutdown(fd, SHUT_RDWR);
             sleep(4);
         } else if (++fails % 15 == 1) {
-            sendLog("Cable USB-C: hay red por el cable pero la Mac no contesta por ahí (¿Obelisk FX / VRmin Host abierto?)");
+            sendLog("Cable USB-C: hay red por el cable pero la Mac no contesta por ahí (¿Obelisk FX abierto?)");
         }
     }
     running = false;

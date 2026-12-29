@@ -56,7 +56,7 @@ final class Tutorials {
             }),
             // ---------------------------------------------------------------- juegos
             new Tut("juego_abrir", "gamepad", "games", "Abrir un juego VR", "Playing VR games", new String[][]{
-                    s("gamepad", "Tocá un juego en «Juegos» (o abrilo desde Obelisk FX en la Mac). VRmin entra solo en modo VR.", "Tap a game in “Games” (or launch it from Obelisk FX on your Mac). VRmin switches into VR automatically."),
+                    s("gamepad", "Tocá un juego en «Juegos» (o abrilo desde Obelisk FX en la Mac). Obelisk VR entra solo en modo VR.", "Tap a game in “Games” (or launch it from Obelisk FX on your Mac). Obelisk VR switches into VR automatically."),
                     s("sliders", "Los ajustes de calidad, HUD, micrófono y generación de cuadros se sincronizan en vivo con Obelisk FX.", "Quality, Performance HUD, headset mic, and Frame Generation settings stay synced live with Obelisk FX."),
             }),
             new Tut("juego_menu", "menu", "games", "El menú dentro del juego", "The in-game menu", new String[][]{
@@ -280,7 +280,7 @@ final class Tutorials {
         Context c = root.getContext();
         boolean en = I18n.english();
         LinearLayout card = sheet(root, TAG_HELP);
-        titleRow(card, "help", en ? "Help" : "Ayuda", en ? "Short guides for everything in VRmin" : "Guías cortas de todo VRmin");
+        titleRow(card, "help", en ? "Help" : "Ayuda", en ? "Short guides for everything in Obelisk VR" : "Guías cortas de todo Obelisk VR");
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
         for (String[] g : GROUPS) {

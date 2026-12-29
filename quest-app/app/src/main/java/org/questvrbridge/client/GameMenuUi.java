@@ -326,9 +326,9 @@ final class GameMenuUi implements Link.Listener {
         if (st != null) {
             boolean micDriver = st.optBoolean("micDriver", false);
             boolean micOn = st.optBoolean("remoteMic", true);
-            rightToggle(I18n.t("Micrófono del visor (VRmin Mic)"),
+            rightToggle(I18n.t("Micrófono del visor (Obelisk VR Mic)"),
                     micDriver ? I18n.t("Usa el micrófono del Quest en VR")
-                              : I18n.t("Instalá VRmin Mic en Obelisk FX › VR"),
+                              : I18n.t("Instalá Obelisk VR Mic en Obelisk FX › VR"),
                     micOn, on -> Link.I.send("{\"type\":\"pref\",\"mic\":" + on + "}"));
         }
         {

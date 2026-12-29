@@ -216,12 +216,11 @@ final class Ui {
     }
 
     /**
-     * Logo de VRmin: «VR» en negrita y «min» fino, y el punto de la «i» es un visor ámbar
-     * (la misma forma que el ícono de la app).
+     * Logo de Obelisk VR: ícono de visor + «Obelisk» en negrita y «VR» en acento.
      */
     static final class Logo extends android.view.View {
         private final android.graphics.Paint bold = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG),
-                thin = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG),
+                accent = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG),
                 visor = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
         private final float size;
@@ -230,12 +229,13 @@ final class Ui {
             super(c);
             size = sizeSp * c.getResources().getDisplayMetrics().scaledDensity;
             bold.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-            thin.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
-            for (android.graphics.Paint p : new android.graphics.Paint[]{bold, thin}) {
-                p.setTextSize(size);
-                p.setColor(TEXT);
-                p.setLetterSpacing(-0.03f);
-            }
+            bold.setTextSize(size);
+            bold.setColor(TEXT);
+            bold.setLetterSpacing(-0.02f);
+            accent.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            accent.setTextSize(size);
+            accent.setColor(ACCENT);
+            accent.setLetterSpacing(0.02f);
             visor.setColor(ACCENT);
             // visor en una grilla de 26×14: píldora con el arco de la nariz abajo al medio
             path.moveTo(7, 0); path.lineTo(19, 0);
@@ -244,10 +244,12 @@ final class Ui {
             path.lineTo(7, 14);
             path.arcTo(new RectF(0, 0, 14, 14), 90, 180);
             path.close();
-            setContentDescription("VRmin");
+            setContentDescription("Obelisk VR");
         }
 
-        private float width() { return bold.measureText("VR") + thin.measureText("m\u0131n"); }
+        private float visorWidth() { return size * 0.92f; }
+        private float gap() { return size * 0.28f; }
+        private float width() { return visorWidth() + gap() + bold.measureText("Obelisk ") + accent.measureText("VR"); }
 
         @Override protected void onMeasure(int w, int h) {
             setMeasuredDimension(resolveSize((int) Math.ceil(width() + size * 0.1f), w), resolveSize((int) Math.ceil(size * 1.35f), h));
@@ -255,21 +257,16 @@ final class Ui {
 
         @Override protected void onDraw(android.graphics.Canvas c) {
             float x = (getWidth() - width()) / 2f, base = getHeight() - size * 0.28f;
-            c.drawText("VR", x, base, bold);
-            x += bold.measureText("VR");
-            c.drawText("m", x, base, thin);
-            x += thin.measureText("m");
-            float iw = thin.measureText("\u0131");
-            c.drawText("\u0131", x, base, thin);
-            // el visor va donde iría el punto de la «i»
-            float vw = size * 0.53f, k = vw / 26f;
+            float vw = visorWidth(), k = vw / 26f, vh = 14f * k;
             c.save();
-            c.translate(x + iw / 2f - vw / 2f, base - size * 0.66f - 14 * k);
+            c.translate(x, base - size * 0.36f - vh / 2f);
             c.scale(k, k);
             c.drawPath(path, visor);
             c.restore();
-            x += iw;
-            c.drawText("n", x, base, thin);
+            x += vw + gap();
+            c.drawText("Obelisk ", x, base, bold);
+            x += bold.measureText("Obelisk ");
+            c.drawText("VR", x, base, accent);
         }
     }
 

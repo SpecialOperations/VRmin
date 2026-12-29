@@ -32,7 +32,7 @@
         <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
     </queries>
 
-    <application android:label="VRmin" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true" android:allowBackup="false"
+    <application android:label="Obelisk VR" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true" android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest|quest2|questpro|quest3|quest3s" />
         <!-- Al abrir la sala VR, la pantalla de carga del Quest muestra tu cuarto (no negro) si venías con passthrough -->
@@ -44,7 +44,7 @@
         <!-- Ventana normal del Quest: lista de juegos y escritorio de la Mac -->
         <activity
             android:name=".MainActivity"
-            android:label="VRmin"
+            android:label="Obelisk VR"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
             android:exported="true"
@@ -61,7 +61,7 @@
         <!-- Una ventana de una app de la Mac (se pueden abrir varias a la vez) -->
         <activity
             android:name=".WindowActivity"
-            android:label="VRmin"
+            android:label="Obelisk VR"
             android:exported="false"
             android:resizeableActivity="true"
             android:autoRemoveFromRecents="true"
@@ -72,13 +72,13 @@
         <!-- Parte inmersiva (VR) para jugar: en su propio proceso, se abre desde la ventana -->
         <activity
             android:name=".VrActivity"
-            android:label="VRmin"
+            android:label="Obelisk VR"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
             android:process=":vr"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.vrmin.app.vr"
+            android:taskAffinity="com.specialoperations.obeliskvr.vr"
             android:screenOrientation="landscape"
             android:resizeableActivity="false"
             android:excludeFromRecents="true"
@@ -93,7 +93,7 @@
         </activity>
         <provider
             android:name=".ApkUpdateProvider"
-            android:authorities="com.vrmin.app.apkupdate"
+            android:authorities="com.specialoperations.obeliskvr.apkupdate"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>
