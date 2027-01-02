@@ -2006,11 +2006,11 @@ public class VrActivity extends NativeActivity implements MenuUi.Host {
             };
             bPin.setOnClickListener(v -> {
                 togglePanelPinned(id);
-                top.say.accept(owner.overlayPinned ? "Pinned: stays visible in-game" : "Unpinned: visible in Layout Mode only");
+                top.say.accept(I18n.t(owner.overlayPinned ? "Fijada: sigue visible en el juego" : "Sin fijar: visible solo en Modo de diseño"));
             });
             bLock.setOnClickListener(v -> {
                 togglePanelLocked(id);
-                top.say.accept(owner.overlayLocked ? "Locked: click-through outside Layout Mode" : "Unlocked: interactive in-game");
+                top.say.accept(I18n.t(owner.overlayLocked ? "Bloqueada: sin clics fuera del Modo de diseño" : "Desbloqueada: interactiva en el juego"));
             });
             owner.xsPaint.run();
         }

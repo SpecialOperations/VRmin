@@ -1549,7 +1549,7 @@ final class MenuUi implements Link.Listener {
         if (setPage == null) {
             header(I18n.t("Ajustes"), I18n.t("Sincronizados con Obelisk FX."));
             content.addView(Ui.section(ctx, I18n.t("General")));
-            navRow("lang", "globe", I18n.english() ? "Language" : "Idioma", I18n.english() ? "English" : "Español");
+            navRow("lang", "globe", I18n.t("Idioma"), I18n.currentDisplayLabel());
             float effH = effectiveHeight();
             navRow("height", "sliders", I18n.t("Piso y altura de juego"),
                     effH <= 0.5f ? I18n.t("Real (piso del visor)") : I18n.t("Elevación sentado · ") + heightName(effH));
@@ -1689,15 +1689,24 @@ final class MenuUi implements Link.Listener {
                 gu.macrosSection(content, gestureProfile);
                 break;
             }
-            case "lang":
-                pageHeader(I18n.english() ? "Language" : "Idioma", I18n.t("El idioma de Obelisk VR. Algunas ventanas cambian al volver a abrirlas."));
-                choice(content, null, null, new String[]{"English", "Español"}, I18n.english() ? 0 : 1, i -> {
-                    I18n.setLang(i == 0 ? "en" : "es");
+            case "lang": {
+                pageHeader(I18n.t("Idioma"), I18n.t("El idioma de Obelisk VR. Algunas ventanas cambian al volver a abrirlas."));
+                String[] codes = I18n.supportedCodes();
+                String[] labels = new String[codes.length];
+                String curPref = I18n.prefLang();
+                int sel = 0;
+                for (int idx = 0; idx < codes.length; idx++) {
+                    labels[idx] = I18n.nativeLabel(codes[idx]);
+                    if (codes[idx].equals(curPref)) sel = idx;
+                }
+                choice(content, null, null, labels, sel, i -> {
+                    I18n.setLang(codes[i]);
                     if (vrButton != null) vrButton.setText(I18n.t("Entrar en VR"));
                     setTab(tab);
                     setPage = "lang";
                 }, true);
                 break;
+            }
 
             case "move": {
                 pageHeader(I18n.t("Moverte por la sala"), I18n.t("Cómo girar y desplazarte con los joysticks (o con las manos)."));

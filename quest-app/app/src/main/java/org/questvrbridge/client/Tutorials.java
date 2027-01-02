@@ -244,7 +244,7 @@ final class Tutorials {
         card.addView(t);
         LinearLayout bar = new LinearLayout(c);
         bar.setGravity(Gravity.END);
-        TextView ok = Ui.primary(c, I18n.english() ? "Got it" : "Entendido");
+        TextView ok = Ui.primary(c, I18n.t("Entendido"));
         ok.setOnClickListener(v -> close(root, TAG, null));
         bar.addView(ok);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -262,7 +262,7 @@ final class Tutorials {
         card.addView(t);
         LinearLayout bar = new LinearLayout(c);
         bar.setGravity(Gravity.END);
-        TextView no = Ui.pill(c, I18n.english() ? "Cancel" : "Cancelar");
+        TextView no = Ui.pill(c, I18n.t("Cancelar"));
         no.setOnClickListener(v -> close(root, TAG, null));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nlp.rightMargin = dp(c, 10);
@@ -280,7 +280,7 @@ final class Tutorials {
         Context c = root.getContext();
         boolean en = I18n.english();
         LinearLayout card = sheet(root, TAG_HELP);
-        titleRow(card, "help", en ? "Help" : "Ayuda", en ? "Short guides for everything in Obelisk VR" : "Guías cortas de todo Obelisk VR");
+        titleRow(card, "help", I18n.t("Ayuda"), I18n.t("Guías cortas de todo Obelisk VR"));
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
         for (String[] g : GROUPS) {

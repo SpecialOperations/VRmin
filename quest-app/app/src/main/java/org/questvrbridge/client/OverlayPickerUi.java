@@ -122,14 +122,14 @@ final class OverlayPickerUi implements Link.Listener {
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        titleTv = Ui.label(c, "Layout Mode", 17, Color.WHITE, true);
+        titleTv = Ui.label(c, I18n.t("Modo de diseño"), 17, Color.WHITE, true);
         head.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         head.addView(iconBtn("⚙", host::toggleGameMenu));
         head.addView(iconBtn("🔔", () -> Link.I.send("{\"type\":\"xstest\"}")));
         head.addView(iconBtn("↻", () -> Link.I.send("{\"type\":\"scanwins\"}")));
         head.addView(iconBtn("⇄", () -> host.setWatchHand(host.watchHand() == 0 ? 1 : 0)));
-        doneBtn = Ui.label(c, "Done", 14, COL_DARK, true);
+        doneBtn = Ui.label(c, I18n.t("Listo"), 14, COL_DARK, true);
         doneBtn.setGravity(Gravity.CENTER);
         doneBtn.setPadding(dp(c, 12), 0, dp(c, 12), 0);
         doneBtn.setClickable(true);
@@ -247,10 +247,10 @@ final class OverlayPickerUi implements Link.Listener {
 
     private static String anchorLabel(int mode) {
         switch (mode) {
-            case 1: return "👤 Head";
-            case 2: return "✋ L-Hand";
-            case 3: return "🤚 R-Hand";
-            default: return "🌐 World";
+            case 1: return "👤 " + I18n.t("Cabeza");
+            case 2: return "✋ " + I18n.t("Mano izq.");
+            case 3: return "🤚 " + I18n.t("Mano der.");
+            default: return "🌐 " + I18n.t("Mundo");
         }
     }
 
@@ -276,7 +276,7 @@ final class OverlayPickerUi implements Link.Listener {
         t1.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t1);
 
-        String stateTxt = (ov.pinned ? "Pinned" : "Layout Only") + (ov.locked ? " · Locked" : "");
+        String stateTxt = (ov.pinned ? I18n.t("Fijada") : I18n.t("Solo diseño")) + (ov.locked ? " · " + I18n.t("Bloqueada") : "");
         TextView t2 = Ui.label(ctx, stateTxt, 11, ov.locked ? COL_AMBER : (ov.pinned ? COL_CYAN : COL_MUTED), false);
         t2.setSingleLine(true);
         col.addView(t2);
@@ -338,7 +338,7 @@ final class OverlayPickerUi implements Link.Listener {
         }
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView badge = Ui.label(ctx, open ? "✓ Active" : "+ Add", 12, open ? COL_CYAN : Color.WHITE, true);
+        TextView badge = Ui.label(ctx, open ? ("✓ " + I18n.t("Activa")) : ("+ " + I18n.t("Agregar")), 12, open ? COL_CYAN : Color.WHITE, true);
         badge.setPadding(dp(ctx, 8), 0, 0, 0);
         row.addView(badge);
 
@@ -356,7 +356,7 @@ final class OverlayPickerUi implements Link.Listener {
         List<OpenOverlay> openList = host.openOverlays();
         JSONObject st = Link.I.state();
         StringBuilder sig = new StringBuilder();
-        sig.append(host.shortcut()).append(kbOn).append(deskOn);
+        sig.append(I18n.lang()).append("|").append(host.shortcut()).append(kbOn).append(deskOn);
         sig.append(layoutOn).append("|").append(curSet).append("|");
         for (OpenOverlay ov : openList) {
             sig.append(ov.name).append(":").append(ov.id).append(":").append(ov.pinned).append(":").append(ov.locked)
@@ -388,7 +388,7 @@ final class OverlayPickerUi implements Link.Listener {
         card.setBackground(bg);
 
         titleTv.setText(layoutOn ? ("watchOnly".equals(host.shortcut()) ? I18n.t("Modo de diseño")
-                : "Layout · " + OverlayControls.shortcutHint(host.shortcut())) : "Overlays & Windows");
+                : I18n.t("Diseño") + " · " + OverlayControls.shortcutHint(host.shortcut())) : I18n.t("Superposiciones y ventanas"));
         titleTv.setTextColor(layoutOn ? COL_AMBER : Color.WHITE);
         doneBtn.setText(layoutOn ? I18n.t("Listo") : "✕");
         doneBtn.setBackground(Ui.hoverable(ctx, layoutOn ? COL_AMBER : COL_TILE, 8, false));
@@ -396,33 +396,33 @@ final class OverlayPickerUi implements Link.Listener {
 
         // Quick Actions Row
         actionsRow.removeAllViews();
-        actionsRow.addView(actionChip(deskOn ? "✓ Screen" : "+ Screen", 1.25f, deskOn ? COL_CYAN : COL_TILE, deskOn ? COL_DARK : Color.WHITE, host::toggleDesktop));
-        actionsRow.addView(actionChip("◎ Center", 1.1f, COL_TILE, Color.WHITE, host::recenterWorkspace));
-        actionsRow.addView(actionChip("⌨ Keys", 1.0f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK : Color.WHITE, host::toggleKeyboard));
-        actionsRow.addView(actionChip(confirmClearSet == curSet ? "Clear all?" : "Clear", 0.9f, Color.argb(46, 239, 68, 68), COL_RED, this::confirmClear));
+        actionsRow.addView(actionChip((deskOn ? "✓ " : "+ ") + I18n.t("Pantalla"), 1.25f, deskOn ? COL_CYAN : COL_TILE, deskOn ? COL_DARK : Color.WHITE, host::toggleDesktop));
+        actionsRow.addView(actionChip("◎ " + I18n.t("Centrar"), 1.1f, COL_TILE, Color.WHITE, host::recenterWorkspace));
+        actionsRow.addView(actionChip("⌨ " + I18n.t("Teclado"), 1.0f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK : Color.WHITE, host::toggleKeyboard));
+        actionsRow.addView(actionChip(confirmClearSet == curSet ? I18n.t("¿Borrar todo?") : I18n.t("Borrar"), 0.9f, Color.argb(46, 239, 68, 68), COL_RED, this::confirmClear));
 
         // Layout Presets Row
         layoutsRow.removeAllViews();
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             boolean active = (curSet == i);
-            layoutsRow.addView(actionChip("Layout " + (i + 1), 1f, active ? COL_CYAN : Color.TRANSPARENT, active ? COL_DARK : COL_MUTED, () -> host.selectSet(idx)));
+            layoutsRow.addView(actionChip(I18n.f("Diseño %d", i + 1), 1f, active ? COL_CYAN : Color.TRANSPARENT, active ? COL_DARK : COL_MUTED, () -> host.selectSet(idx)));
         }
 
         list.removeAllViews();
         list.addView(Ui.label(ctx, I18n.t("Fijá una ventana para que siga visible al salir."), 13, COL_MUTED, false));
 
         if (!openList.isEmpty()) {
-            addHeader("ACTIVE OVERLAYS  (PIN · LOCK · ANCHOR · OPACITY · FPS)");
+            addHeader(I18n.t("SUPERPOSICIONES ACTIVAS  (FIJAR · BLOQUEAR · ANCLA · OPACIDAD · FPS)"));
             for (OpenOverlay ov : openList) addActiveOverlayRow(ov);
         }
 
-        addHeader("MAC DISPLAYS");
+        addHeader(I18n.t("PANTALLAS DE LA MAC"));
         if (st != null) {
             JSONObject md = st.optJSONObject("mainDisplay");
             if (md != null) {
                 int id = md.optInt("id", 0);
-                if (id != 0) addPickerItem(id, md.optString("name", "Mac Display"), "Main Display", md.optInt("w", 1920), md.optInt("h", 1080));
+                if (id != 0) addPickerItem(id, md.optString("name", I18n.t("Pantalla Mac")), I18n.t("Pantalla principal"), md.optInt("w", 1920), md.optInt("h", 1080));
             }
             JSONArray ds = st.optJSONArray("displays");
             if (ds != null) {
@@ -430,16 +430,16 @@ final class OverlayPickerUi implements Link.Listener {
                     JSONObject d = ds.optJSONObject(i);
                     if (d == null) continue;
                     int id = d.optInt("id", 0);
-                    if (id != 0) addPickerItem(id, d.optString("name", "Display " + (i + 2)), "Secondary Display", d.optInt("w", 1920), d.optInt("h", 1080));
+                    if (id != 0) addPickerItem(id, d.optString("name", I18n.f("Pantalla %d", i + 2)), I18n.t("Pantalla secundaria"), d.optInt("w", 1920), d.optInt("h", 1080));
                 }
             }
         }
-        addPickerItem(WindowUi.MONITOR_ID, "Virtual Display", "Extra retina monitor on Mac", 1920, 1200);
+        addPickerItem(WindowUi.MONITOR_ID, I18n.t("Pantalla virtual"), I18n.t("Monitor retina extra en la Mac"), 1920, 1200);
 
-        addHeader("MAC APP WINDOWS");
+        addHeader(I18n.t("VENTANAS DE LA MAC"));
         JSONArray ws = st != null ? st.optJSONArray("windows") : null;
         if (ws == null || ws.length() == 0) {
-            TextView empty = Ui.label(ctx, "No Mac app windows detected — tap ↻ to refresh.", 12, COL_MUTED, false);
+            TextView empty = Ui.label(ctx, I18n.t("No se detectaron ventanas de la Mac — tocá ↻ para actualizar."), 12, COL_MUTED, false);
             empty.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
             list.addView(empty);
         } else {

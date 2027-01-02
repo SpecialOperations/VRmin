@@ -69,9 +69,19 @@ final class OverlayWatchUi implements Link.Listener {
     private final TextView clockTv, dateSessTv, batTv, perfTv;
     private final TextView muteBtn, volTv;
     private final LinearLayout dockRow;
-    private final SimpleDateFormat fmtTime24 = new SimpleDateFormat("HH:mm", Locale.getDefault());
-    private final SimpleDateFormat fmtTime12 = new SimpleDateFormat("h:mm a", Locale.getDefault());
-    private final SimpleDateFormat fmtDate = new SimpleDateFormat("EEE, MMM d", Locale.getDefault());
+    private String fmtLang = "";
+    private SimpleDateFormat fmtTime24, fmtTime12, fmtDate;
+
+    private void ensureDateFormats() {
+        String cur = I18n.lang();
+        if (!cur.equals(fmtLang) || fmtDate == null) {
+            fmtLang = cur;
+            Locale loc = I18n.locale();
+            fmtTime24 = new SimpleDateFormat("HH:mm", loc);
+            fmtTime12 = new SimpleDateFormat("h:mm a", loc);
+            fmtDate = new SimpleDateFormat("EEE, MMM d", loc);
+        }
+    }
     private boolean running = false;
     private String lastDock = "";
     private final Runnable ticker = new Runnable() {
@@ -244,6 +254,7 @@ final class OverlayWatchUi implements Link.Listener {
     }
 
     private void updateTelemetry() {
+        ensureDateFormats();
         Date now = new Date();
         boolean is24 = DateFormat.is24HourFormat(ctx);
         clockTv.setText((is24 ? fmtTime24 : fmtTime12).format(now));
@@ -289,7 +300,7 @@ final class OverlayWatchUi implements Link.Listener {
             int vol = st.optInt("macVol", 50);
             boolean muted = st.optBoolean("macMuted", false);
             muteBtn.setText(muted ? "🔇" : "🔊");
-            volTv.setText(muted ? "Mute" : (vol + "%"));
+            volTv.setText(muted ? I18n.t("Silencio") : (vol + "%"));
             volTv.setTextColor(muted ? COL_RED : Color.WHITE);
         }
         batTv.setText(qStr);
@@ -303,7 +314,7 @@ final class OverlayWatchUi implements Link.Listener {
                 perfTv.setText(lat > 0 ? (fps + " fps · " + lat + "ms") : (fps + " fps"));
                 perfTv.setTextColor(fps < 36 ? COL_AMBER : COL_GREEN);
             } else {
-                perfTv.setText("VR Active");
+                perfTv.setText(I18n.t("VR activo"));
                 perfTv.setTextColor(COL_MUTED);
             }
         } catch (Throwable ignored) { }
@@ -315,14 +326,14 @@ final class OverlayWatchUi implements Link.Listener {
         JSONObject rec = st != null ? st.optJSONObject("rec") : null;
         boolean recOn = rec != null && rec.optBoolean("active", false);
         int elapsed = rec != null ? rec.optInt("elapsed", 0) : 0;
-        String recLbl = recOn ? String.format(Locale.US, "■ %d:%02d", elapsed / 60, elapsed % 60) : "● Rec";
+        String recLbl = recOn ? String.format(Locale.US, "■ %d:%02d", elapsed / 60, elapsed % 60) : ("● " + I18n.t("Grabar"));
         boolean micOn = st != null && st.optBoolean("remoteMic", false);
         boolean kbOn = host.isKeyboardOpen();
         boolean pickOn = host.isPickerOpen();
         String shortcut = host.shortcut();
         boolean hidden = host.hidden();
         boolean pinned = host.hasPinnedWindow();
-        String dock = shortcut + layoutOn + hidden + pinned + kbOn + pickOn + micOn + recLbl;
+        String dock = I18n.lang() + "|" + shortcut + layoutOn + hidden + pinned + kbOn + pickOn + micOn + recLbl;
         if (dock.equals(lastDock)) return;
         lastDock = dock;
 
@@ -348,7 +359,7 @@ final class OverlayWatchUi implements Link.Listener {
 
         dockRow.addView(dockTile("⌨", 0.85f, kbOn ? COL_CYAN : COL_TILE, kbOn ? COL_DARK_TXT : Color.WHITE, host::toggleKeyboard));
 
-        dockRow.addView(dockTile("+ Win", 1.05f, pickOn ? COL_CYAN : COL_TILE, pickOn ? COL_DARK_TXT : Color.WHITE, host::togglePicker));
+        dockRow.addView(dockTile("+ " + I18n.t("Vent."), 1.05f, pickOn ? COL_CYAN : COL_TILE, pickOn ? COL_DARK_TXT : Color.WHITE, host::togglePicker));
 
         dockRow.addView(dockTile(recLbl, 1.15f, recOn ? COL_RED : COL_TILE, Color.WHITE, host::toggleRecord));
 
